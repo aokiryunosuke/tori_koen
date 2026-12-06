@@ -146,7 +146,7 @@ class Cabinet{
    const gravel=Math.tanh(voiced*1.55)/1.7+(noise-noiseSlow)*(.13+p.colour.grain*.08);
    data[first+i]+=gravel*attack*release*shape*pulse*part.level*.85;
   }}
-  const source=c.createBufferSource(),gain=c.createGain(),filter=c.createBiquadFilter(),pan=c.createStereoPanner();source.buffer=buffer;filter.type='lowpass';filter.frequency.value=850*p.colour.brightness;filter.Q.value=.45;gain.gain.value=.19*clamp(meta.level||1,.5,1.3);pan.pan.value=panAt(meta.x);source.connect(filter);filter.connect(gain);gain.connect(pan);pan.connect(this.bus);
+  const source=c.createBufferSource(),gain=c.createGain(),filter=c.createBiquadFilter(),pan=c.createStereoPanner();source.buffer=buffer;filter.type='lowpass';filter.frequency.value=850*p.colour.brightness;filter.Q.value=.45;gain.gain.value=(meta.kind==='contact'?.12:.19)*clamp(meta.level||1,.5,1.3);pan.pan.value=panAt(meta.x);source.connect(filter);filter.connect(gain);gain.connect(pan);pan.connect(this.bus);
   const voice={held:false,sound:'call',species:'pigeon',individualId:meta.id,callColour:p.colour,duration:p.duration,stop:()=>{if(voice.stopped)return;voice.stopped=true;gain.gain.setTargetAtTime(0,c.currentTime,.01);try{source.stop(c.currentTime+.05)}catch{}this.voices.delete(voice);}};
   source.onended=()=>{for(const n of [source,gain,filter,pan])n.disconnect();this.voices.delete(voice);};this.voices.add(voice);source.start(c.currentTime+.005);source.stop(c.currentTime+.005+p.duration);return voice;
  }
