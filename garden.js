@@ -506,7 +506,7 @@ function hearBirdCall(source,kind,bout){
 }
 function emitCall(b,kind='contact',reply=null){
  if(b.callTime>0||b.x<0||b.x>N||b.y<0||b.y>N)return false;
- b.callKind=kind;b.callTime= b.type==='pigeon'?(kind==='alarm'?.25:kind==='contact'?.75:1.5)/b.callPace:b.type==='wagtail'?.32/b.callPace:(kind==='alarm'?.6:.26)/b.callPace;b.callElapsed=0;
+ b.callKind=kind;b.callTime= b.type==='pigeon'?(kind==='alarm'?.25:kind==='contact'?1.2:1.5)/b.callPace:b.type==='wagtail'?.32/b.callPace:(kind==='alarm'?.6:.26)/b.callPace;b.callElapsed=0;
  globalThis.fieldSynth?.event('call',{id:b.soundId,type:b.type,kind,x:b.x,pitch:b.callPitch,pace:b.callPace,level:b.callGain});
  const bout=reply||{root:++callSequence,depth:0};b.lastAnsweredBout=bout.root;hearBirdCall(b,kind,bout);
  return true;

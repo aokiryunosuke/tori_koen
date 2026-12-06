@@ -120,8 +120,37 @@ class Cabinet{
   }
  }
  callTone(meta={}){let hash=2166136261;for(const ch of String(meta.type)+':'+String(meta.id??0))hash=Math.imul(hash^ch.charCodeAt(0),16777619)>>>0;const next=()=>{hash=(Math.imul(hash,1664525)+1013904223)>>>0;return hash/4294967296;};return{brightness:.82+next()*.36,grain:next(),shape:next(),spacing:next()};}
+
+ pigeonPhrase(meta={}){
+  const colour=this.callTone(meta),alarm=meta.kind==='alarm',short=meta.kind==='contact',pace=clamp(meta.pace||1,.7,1.3),pitch=clamp(meta.pitch||1,.85,1.15),stretch=(.94+colour.spacing*.12)/pace,base=(265+colour.shape*22)*pitch;
+  // Original synthesis: a rolling onset followed by two lower, rounded coos.
+  // Parameters are an interpretation of reference recordings, not a species-wide measurement.
+  const parts=alarm?[{at:0,len:.23,f0:base*.95,f1:base*.82,level:.8,roll:4}]:[
+   {at:0,len:.42,f0:base*1.13,f1:base*1.03,level:.67,roll:11+colour.grain*4},
+   {at:.47,len:.25,f0:base*1.04,f1:base*.88,level:1,roll:2.2},
+   {at:.79,len:short?.31:.5,f0:base*.98,f1:base*.83,level:.86,roll:1.5}
+  ];
+  return{colour,parts:parts.map(p=>({...p,at:p.at*stretch,len:p.len*stretch,roll:p.roll/stretch})),duration:((short?1.1:1.29)*(alarm?0:1)+(alarm?.23:0))*stretch+.035,base};
+ }
+ playPigeonCall(meta={}){
+  const c=this.context,p=this.pigeonPhrase(meta),sr=22050,buffer=c.createBuffer(1,Math.ceil(p.duration*sr),sr),data=buffer.getChannelData(0);let phase=0,noise=0,seed=((meta.id||1)*2654435761)>>>0;
+  for(const part of p.parts){const first=Math.floor(part.at*sr),count=Math.floor(part.len*sr);for(let i=0;i<count&&first+i<data.length;i++){
+   const u=i/count,time=i/sr,rollPhase=2*Math.PI*part.roll*time+.18*Math.sin(time*31+p.colour.spacing*5),rolling=part.roll>4;
+   const attack=Math.min(1,time/(rolling?.035:.018)),release=Math.min(1,(part.len-time)/.045),shape=Math.sin(Math.PI*Math.min(1,u))**(rolling?.55:.7);
+   const pulse=rolling?.22+.78*((1+Math.sin(rollPhase))*.5)**1.6:1-.1*Math.sin(2*Math.PI*part.roll*time);
+   const f=part.f0+(part.f1-part.f0)*(u*u*(3-2*u))+(rolling?8+7*p.colour.grain:2.5)*Math.sin(rollPhase+.6)+1.8*Math.sin(time*39+p.colour.shape*4);
+   phase+=2*Math.PI*f/sr;seed=(Math.imul(seed,1664525)+1013904223)>>>0;noise=.88*noise+.12*(seed/2147483648-1);
+   const tone=Math.sin(phase)+(.075+p.colour.grain*.045)*Math.sin(2*phase+.2)+.018*Math.sin(3*phase);
+   data[first+i]+=(tone*.79+noise*.022)*attack*release*shape*pulse*part.level;
+  }}
+  const source=c.createBufferSource(),gain=c.createGain(),filter=c.createBiquadFilter(),pan=c.createStereoPanner();source.buffer=buffer;filter.type='lowpass';filter.frequency.value=650*p.colour.brightness;filter.Q.value=.45;gain.gain.value=.17*clamp(meta.level||1,.5,1.3);pan.pan.value=panAt(meta.x);source.connect(filter);filter.connect(gain);gain.connect(pan);pan.connect(this.bus);
+  const voice={held:false,sound:'call',species:'pigeon',individualId:meta.id,callColour:p.colour,duration:p.duration,stop:()=>{if(voice.stopped)return;voice.stopped=true;gain.gain.setTargetAtTime(0,c.currentTime,.01);try{source.stop(c.currentTime+.05)}catch{}this.voices.delete(voice);}};
+  source.onended=()=>{for(const n of [source,gain,filter,pan])n.disconnect();this.voices.delete(voice);};this.voices.add(voice);source.start(c.currentTime+.005);source.stop(c.currentTime+.005+p.duration);return voice;
+ }
+
  playCall(meta={}){
  if(!this.context||!['pigeon','sparrow','wagtail'].includes(meta.type)||this.voices.size>=24)return;
+ if(meta.type==='pigeon')return this.playPigeonCall(meta);
  const colour=this.callTone(meta),c=this.context,t=c.currentTime+.005,type=meta.type,alarm=meta.kind==='alarm',softContact=meta.type==='pigeon'&&meta.kind==='contact',flightChip=meta.type==='sparrow'&&meta.kind==='flight',pitch=clamp(meta.pitch||1,.85,1.15),pace=clamp(meta.pace||1,.7,1.3),level=clamp(meta.level||1,.5,1.3),gain=c.createGain(),pan=c.createStereoPanner(),filter=c.createBiquadFilter(),nodes=[gain,pan,filter],sources=[];
  gain.gain.value=0;filter.type='lowpass';filter.frequency.value=(type==='pigeon'?1100:9000)*colour.brightness;filter.Q.value=.5;gain.connect(filter);filter.connect(pan);pan.connect(this.bus);pan.pan.value=panAt(meta.x);
  const count=type==='pigeon'?1:type==='sparrow'?(alarm?5:flightChip?1:2):2,step=(type==='pigeon'?(softContact?.32:.43):type==='sparrow'?(alarm?.09:.105):.135)*(.9+.2*colour.spacing)/pace,length=(type==='pigeon'?(alarm?.22:softContact?.58:1.08):type==='sparrow'?.075:.09)*(.9+.2*colour.shape)/pace,end=t+(count-1)*step+length+.04;
