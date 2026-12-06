@@ -475,12 +475,12 @@ function updateSocial(b,dt){
 
 function courtAvailable(b){return b&&b.type==='pigeon'&&b.age>2&&!airborne(b)&&!b.followFlight&&!['enter','leave','peck','preen','dust','guard'].includes(b.state)&&!b.oneLeg&&!(b.intent==='fingerAvoid'&&b.age<(b.fingerAvoidUntil||0))&&(b.alert||0)<.45&&b.x>18&&b.x<N-18&&b.y>20&&b.y<N-20;}
 function endPigeonCourtship(m){
- const f=m.courtTarget;if(!f)return;const ownsMove=m.intent==='court';m.courtTarget=null;m.courtLeft=0;m.cooRemaining=0;m.callTime=0;m.courtReadyAt=m.age+rand(12,26);globalThis.fieldSynth?.event('call-stop',{id:m.soundId});if(m.intent==='court')m.intent=null;if(ownsMove&&!airborne(m)&&m.state!=='leave'&&!m.followFlight)startLook(m,rand(.8,1.6));
- if(f.courtMale===m){f.courtMale=null;f.courtReadyAt=f.age+rand(7,15);if(!airborne(f)&&f.state!=='leave'&&!f.followFlight&&f.intent==='court-space'){f.intent=null;startLook(f,rand(.6,1.2));}}
+ const f=m.courtTarget;if(!f)return;const ownsMove=m.intent==='court';m.courtTarget=null;m.courtLeft=0;m.cooRemaining=0;m.callTime=0;m.courtReadyAt=m.age+rand(7,13);globalThis.fieldSynth?.event('call-stop',{id:m.soundId});if(m.intent==='court')m.intent=null;if(ownsMove&&!airborne(m)&&m.state!=='leave'&&!m.followFlight)startLook(m,rand(.8,1.6));
+ if(f.courtMale===m){f.courtMale=null;f.courtReadyAt=f.age+rand(4,8);if(!airborne(f)&&f.state!=='leave'&&!f.followFlight&&['court-space','court-watch'].includes(f.intent)){f.intent=null;startLook(f,rand(.6,1.2));}}
 }
 function startPigeonCourtship(m,f){
- if(m.sex!=='male'||f?.sex!=='female'||!courtAvailable(m)||!courtAvailable(f)||m.courtTarget||f.courtMale||f.courtTarget||Math.hypot(m.x-f.x,m.y-f.y)<32||Math.hypot(m.x-f.x,m.y-f.y)>78||m.age<(m.courtReadyAt||0)||f.age<(f.courtReadyAt||0))return false;
- m.courtTarget=f;f.courtMale=m;m.courtLeft=rand(7,12);m.courtPhase='bow';m.courtPhaseTime=rand(.7,1.2);m.courtRouteTime=0;m.courtNextCall=0;m.courtSide=Math.random()<.5?-1:1;m.courtBlocked=0;f.courtResponse=rand(1,2.4);f.courtSteps=0;m.followFlight=null;m.cooRemaining=0;m.callTime=0;globalThis.fieldSynth?.event('call-stop',{id:m.soundId});beginState(m,'look',99);m.intent='court';return true;
+ if(m.sex!=='male'||f?.sex!=='female'||!courtAvailable(m)||!courtAvailable(f)||m.courtTarget||f.courtMale||f.courtTarget||Math.hypot(m.x-f.x,m.y-f.y)<32||Math.hypot(m.x-f.x,m.y-f.y)>100||m.age<(m.courtReadyAt||0)||f.age<(f.courtReadyAt||0))return false;
+ m.courtTarget=f;f.courtMale=m;m.courtLeft=rand(9,15);m.courtPhase='bow';m.courtPhaseTime=rand(.7,1.2);m.courtRouteTime=0;m.courtNextCall=0;m.courtSide=Math.random()<.5?-1:1;m.courtBlocked=0;f.courtResponse=rand(1.5,2.8);f.courtSteps=0;if(['move','look','rest'].includes(f.state)){beginState(f,'look',99);f.intent='court-watch';};m.followFlight=null;m.cooRemaining=0;m.callTime=0;globalThis.fieldSynth?.event('call-stop',{id:m.soundId});beginState(m,'look',99);m.intent='court';return true;
 }
 function updatePigeonCourtship(b,dt){
  if(b.type!=='pigeon')return false;
@@ -488,19 +488,24 @@ function updatePigeonCourtship(b,dt){
   const m=b.courtMale;if(m.courtTarget!==b||!birds.includes(m)){b.courtMale=null;return false;}
   if(!courtAvailable(b)){endPigeonCourtship(m);return false;}
   b.courtResponse-=dt;
-  if(b.courtResponse<=0){b.courtResponse=rand(1.2,2.5);const angle=Math.atan2(b.y-m.y,b.x-m.x)+rand(-.5,.5),distance=rand(15,24);let moved=false;
-   for(const offset of [0,.6,-.6]){const x=clamp(b.x+Math.cos(angle+offset)*distance,20,N-20),y=clamp(b.y+Math.sin(angle+offset)*distance,24,N-20);if(Math.hypot(x-m.x,y-m.y)<34||!canStep(b,x,y))continue;beginState(b,'move',4);b.intent='court-space';b.pace=rand(.9,1.12);setBirdTarget(b,x,y);b.courtSteps++;moved=true;break;}
-   if((!moved&&Math.random()<.4)||(b.courtSteps>=3&&Math.random()>.4)){endPigeonCourtship(m);return false;}
+  if(b.courtResponse<=0){b.courtResponse=rand(2,3.2);const angle=Math.atan2(b.y-m.y,b.x-m.x)+rand(-.5,.5),distance=rand(14,20);let moved=false;
+   for(const offset of [0,.6,-.6]){const x=clamp(b.x+Math.cos(angle+offset)*distance,20,N-20),y=clamp(b.y+Math.sin(angle+offset)*distance,24,N-20);if(Math.hypot(x-m.x,y-m.y)<34||!canStep(b,x,y))continue;beginState(b,'move',4);b.intent='court-space';b.pace=rand(.8,1);setBirdTarget(b,x,y);b.courtSteps++;moved=true;break;}
+   if((!moved&&Math.random()<.4)||(b.courtSteps>=4&&Math.random()>.65)){endPigeonCourtship(m);return false;}
   }
-  // Existing walking/obstacle avoidance handles her independent steps.
-  return false;
+  // Keep an attentive pause between her steps instead of immediately choosing peck/preen.
+  // Reuse bounded route following and collision checks for each withdrawal.
+  if(b.state==='move'&&b.intent==='court-space'){
+   const distance=Math.hypot(b.tx-b.x,b.ty-b.y);if(distance<2){startLook(b,99);b.intent='court-watch';}
+   else{const x=b.x,y=b.y;walkAround(b,Math.cos(b.heading)*b.speed*b.pace*dt,Math.sin(b.heading)*b.speed*b.pace*dt,dt);b.step+=Math.hypot(b.x-x,b.y-y)*.65/birdScale.pigeon;}
+  }
+  return true;
  }
  if(!b.courtTarget){
-  b.courtCheck=(b.courtCheck??rand(2,5))-dt;if(b.sex!=='male'||b.courtCheck>0||!courtAvailable(b)||b.age<(b.courtReadyAt||0))return false;b.courtCheck=rand(2.5,5);
-  if(Math.random()>.42)return false;const choices=birds.filter(f=>f!==b&&f.sex==='female'&&courtAvailable(f)&&!f.courtMale&&!f.courtTarget&&Math.hypot(f.x-b.x,f.y-b.y)>32&&Math.hypot(f.x-b.x,f.y-b.y)<78);if(!choices.length||!startPigeonCourtship(b,choices[Math.floor(rand(0,choices.length))]))return false;
+  b.courtCheck=(b.courtCheck??rand(.6,1.5))-dt;if(b.sex!=='male'||b.courtCheck>0||!courtAvailable(b)||b.age<(b.courtReadyAt||0))return false;b.courtCheck=rand(1,2);
+  if(Math.random()>.82)return false;const choices=birds.filter(f=>f!==b&&f.sex==='female'&&courtAvailable(f)&&!f.courtMale&&!f.courtTarget&&Math.hypot(f.x-b.x,f.y-b.y)>32&&Math.hypot(f.x-b.x,f.y-b.y)<100);if(!choices.length||!startPigeonCourtship(b,choices[Math.floor(rand(0,choices.length))]))return false;
  }
  const m=b,f=m.courtTarget;
- if(!f||!birds.includes(f)||!courtAvailable(m)||!courtAvailable(f)||f.courtMale!==m||m.followFlight||flockPhase!=='visiting'||Math.hypot(f.x-m.x,f.y-m.y)>82||(m.courtLeft-=dt)<=0){endPigeonCourtship(m);return false;}
+ if(!f||!birds.includes(f)||!courtAvailable(m)||!courtAvailable(f)||f.courtMale!==m||m.followFlight||flockPhase!=='visiting'||Math.hypot(f.x-m.x,f.y-m.y)>108||(m.courtLeft-=dt)<=0){endPigeonCourtship(m);return false;}
  m.courtPhaseTime-=dt;m.courtNextCall-=dt;m.courtRouteTime-=dt;const distance=Math.hypot(f.x-m.x,f.y-m.y);
  if(m.courtPhaseTime<=0){m.courtPhase=m.courtPhase==='bow'||distance>48?'strut':'bow';m.courtPhaseTime=m.courtPhase==='bow'?rand(.7,1.3):rand(1.5,2.5);beginState(m,m.courtPhase==='bow'?'look':'move',99);m.intent='court';m.pace=rand(.7,.9);m.courtRouteTime=0;}
  if(m.courtPhase==='bow'){const facing=f.x-m.x;if(Math.abs(facing)>6)m.dir=facing>0?1:-1;m.turning=false;m.navWait=0;}
