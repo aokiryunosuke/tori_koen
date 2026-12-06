@@ -59,7 +59,7 @@ class Cabinet{
  }
  preview(id,individualId=null){if(!this.channels[id])return;const voice=this.play(id,{held:id!=='leaf',individualId});if(voice?.motion){voice.motion(this.groups[channels.find(c=>c.id===id)?.group]?.level??.7,0);setTimeout(()=>voice.stop(),Math.max(1400,(voice.profile.attack+voice.profile.decay+.3)*1000));}return voice;}
 
- event(id,detail={}){if(id==='call'){if(this.enabled&&this.context?.state==='running')return !!this.playCall(detail);return false;}if(!this.channels[id])return false;const now=globalThis.performance?.now?.()/1000||0,interval={leaf:.085,peck:.09,flight:.16,dust:.5,alert:.5,gust:.5}[id];if(detail!==true&&this.events[id]!==undefined&&now-this.events[id]<interval)return false;this.events[id]=now;this.count++;if(id==='leaf'&&this.enabled&&this.context?.state==='running')this.play(id,{leaf:typeof detail==='object'?detail:{}});return true;}
+ event(id,detail={}){if(id==='call-stop'){for(const v of this.voices)if(v.sound==='call'&&v.species==='pigeon'&&v.individualId===detail.id)v.stop();return true;}if(id==='call'){if(this.enabled&&this.context?.state==='running')return !!this.playCall(detail);return false;}if(!this.channels[id])return false;const now=globalThis.performance?.now?.()/1000||0,interval={leaf:.085,peck:.09,flight:.16,dust:.5,alert:.5,gust:.5}[id];if(detail!==true&&this.events[id]!==undefined&&now-this.events[id]<interval)return false;this.events[id]=now;this.count++;if(id==='leaf'&&this.enabled&&this.context?.state==='running')this.play(id,{leaf:typeof detail==='object'?detail:{}});return true;}
  attach(context){this.context=context;const c=context;this.bus=c.createGain();this.master=c.createGain();this.master.gain.value=0;this.compressor=c.createDynamicsCompressor();this.compressor.threshold.value=-22;this.compressor.knee.value=16;this.compressor.ratio.value=3;this.compressor.attack.value=.012;this.compressor.release.value=.28;this.bus.connect(this.master);this.master.connect(this.compressor);this.compressor.connect(c.destination);this.noise=c.createBuffer(1,c.sampleRate*2,c.sampleRate);const data=this.noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=this.random()*2-1;this.buildAtmosphere();this.buildCanopy();this.update();}
  update(){if(this.context)this.master.gain.setTargetAtTime(this.enabled?this.params.volume:0,this.context.currentTime,.02);}
 
@@ -121,29 +121,32 @@ class Cabinet{
  }
  callTone(meta={}){let hash=2166136261;for(const ch of String(meta.type)+':'+String(meta.id??0))hash=Math.imul(hash^ch.charCodeAt(0),16777619)>>>0;const next=()=>{hash=(Math.imul(hash,1664525)+1013904223)>>>0;return hash/4294967296;};return{brightness:.82+next()*.36,grain:next(),shape:next(),spacing:next()};}
 
+
  pigeonPhrase(meta={}){
-  const colour=this.callTone(meta),alarm=meta.kind==='alarm',short=meta.kind==='contact',pace=clamp(meta.pace||1,.7,1.3),pitch=clamp(meta.pitch||1,.85,1.15),stretch=(.94+colour.spacing*.12)/pace,base=(265+colour.shape*22)*pitch;
-  // Original synthesis: a rolling onset followed by two lower, rounded coos.
-  // Parameters are an interpretation of reference recordings, not a species-wide measurement.
-  const parts=alarm?[{at:0,len:.23,f0:base*.95,f1:base*.82,level:.8,roll:4}]:[
-   {at:0,len:.42,f0:base*1.13,f1:base*1.03,level:.67,roll:11+colour.grain*4},
-   {at:.47,len:.25,f0:base*1.04,f1:base*.88,level:1,roll:2.2},
-   {at:.79,len:short?.31:.5,f0:base*.98,f1:base*.83,level:.86,roll:1.5}
-  ];
-  return{colour,parts:parts.map(p=>({...p,at:p.at*stretch,len:p.len*stretch,roll:p.roll/stretch})),duration:((short?1.1:1.29)*(alarm?0:1)+(alarm?.23:0))*stretch+.035,base};
+  const colour=this.callTone(meta),alarm=meta.kind==='alarm',short=meta.kind==='contact',pace=clamp(meta.pace||1,.7,1.3),pitch=clamp(meta.pitch||1,.85,1.15),stretch=(.94+colour.spacing*.12)/pace,base=(208+colour.shape*24)*pitch;
+  // Original synthesis informed by the reference's rolling/rounded contour.
+  // Low/subharmonic balance is artistic tuning, not a measured population average.
+  const raw=alarm?[{at:0,len:.23,f0:base,f1:base*.83,level:.8,roll:18}]:[
+   {at:0,len:.43,f0:base*1.12,f1:base*.94,level:.88,roll:18+colour.grain*7},
+   {at:.47,len:.16,f0:base*1.03,f1:base*.88,level:1,roll:8},
+   {at:.68,len:short?.31:.47,f0:base*.94,f1:base*1.08,level:.92,roll:6}
+  ],parts=raw.map(p=>({...p,at:p.at*stretch,len:p.len*stretch,roll:p.roll/stretch}));
+  return{colour,parts,duration:Math.max(...parts.map(p=>p.at+p.len))+.025,base};
  }
  playPigeonCall(meta={}){
-  const c=this.context,p=this.pigeonPhrase(meta),sr=22050,buffer=c.createBuffer(1,Math.ceil(p.duration*sr),sr),data=buffer.getChannelData(0);let phase=0,noise=0,seed=((meta.id||1)*2654435761)>>>0;
+  const c=this.context,p=this.pigeonPhrase(meta),sr=22050,buffer=c.createBuffer(1,Math.ceil(p.duration*sr),sr),data=buffer.getChannelData(0);let phase=0,noise=0,noiseSlow=0,jitter=0,seed=((meta.id||1)*2654435761)>>>0;
   for(const part of p.parts){const first=Math.floor(part.at*sr),count=Math.floor(part.len*sr);for(let i=0;i<count&&first+i<data.length;i++){
-   const u=i/count,time=i/sr,rollPhase=2*Math.PI*part.roll*time+.18*Math.sin(time*31+p.colour.spacing*5),rolling=part.roll>4;
-   const attack=Math.min(1,time/(rolling?.035:.018)),release=Math.min(1,(part.len-time)/.045),shape=Math.sin(Math.PI*Math.min(1,u))**(rolling?.55:.7);
-   const pulse=rolling?.22+.78*((1+Math.sin(rollPhase))*.5)**1.6:1-.1*Math.sin(2*Math.PI*part.roll*time);
-   const f=part.f0+(part.f1-part.f0)*(u*u*(3-2*u))+(rolling?8+7*p.colour.grain:2.5)*Math.sin(rollPhase+.6)+1.8*Math.sin(time*39+p.colour.shape*4);
-   phase+=2*Math.PI*f/sr;seed=(Math.imul(seed,1664525)+1013904223)>>>0;noise=.88*noise+.12*(seed/2147483648-1);
-   const tone=Math.sin(phase)+(.075+p.colour.grain*.045)*Math.sin(2*phase+.2)+.018*Math.sin(3*phase);
-   data[first+i]+=(tone*.79+noise*.022)*attack*release*shape*pulse*part.level;
+   const u=i/count,time=i/sr,rolling=part.roll>10,rollPhase=2*Math.PI*part.roll*time+.35*Math.sin(time*33+p.colour.spacing*5);
+   seed=(Math.imul(seed,1664525)+1013904223)>>>0;const white=seed/2147483648-1;noise=.78*noise+.22*white;noiseSlow=.975*noiseSlow+.025*white;jitter=.995*jitter+.005*white;
+   const attack=Math.min(1,time/.008),release=Math.min(1,(part.len-time)/.025),shape=.65+.35*Math.sin(Math.PI*u);
+   const pulse=rolling?.09+.91*((1+Math.sin(rollPhase))*.5)**2.5:.76+.24*Math.sin(rollPhase);
+   const bend=rolling?u*u*(3-2*u):Math.sin(Math.PI*u*.8),f=part.f0+(part.f1-part.f0)*bend+(rolling?14:5)*Math.sin(rollPhase+.6)+jitter*90;
+   phase+=2*Math.PI*f/sr;
+   const voiced=Math.sin(phase)+(.3+p.colour.grain*.14)*Math.sin(2*phase+.4)+.13*Math.sin(3*phase)+(.25+p.colour.shape*.1)*Math.sin(phase*.5);
+   const gravel=Math.tanh(voiced*1.55)/1.7+(noise-noiseSlow)*(.13+p.colour.grain*.08);
+   data[first+i]+=gravel*attack*release*shape*pulse*part.level*.85;
   }}
-  const source=c.createBufferSource(),gain=c.createGain(),filter=c.createBiquadFilter(),pan=c.createStereoPanner();source.buffer=buffer;filter.type='lowpass';filter.frequency.value=650*p.colour.brightness;filter.Q.value=.45;gain.gain.value=.17*clamp(meta.level||1,.5,1.3);pan.pan.value=panAt(meta.x);source.connect(filter);filter.connect(gain);gain.connect(pan);pan.connect(this.bus);
+  const source=c.createBufferSource(),gain=c.createGain(),filter=c.createBiquadFilter(),pan=c.createStereoPanner();source.buffer=buffer;filter.type='lowpass';filter.frequency.value=850*p.colour.brightness;filter.Q.value=.45;gain.gain.value=.19*clamp(meta.level||1,.5,1.3);pan.pan.value=panAt(meta.x);source.connect(filter);filter.connect(gain);gain.connect(pan);pan.connect(this.bus);
   const voice={held:false,sound:'call',species:'pigeon',individualId:meta.id,callColour:p.colour,duration:p.duration,stop:()=>{if(voice.stopped)return;voice.stopped=true;gain.gain.setTargetAtTime(0,c.currentTime,.01);try{source.stop(c.currentTime+.05)}catch{}this.voices.delete(voice);}};
   source.onended=()=>{for(const n of [source,gain,filter,pan])n.disconnect();this.voices.delete(voice);};this.voices.add(voice);source.start(c.currentTime+.005);source.stop(c.currentTime+.005+p.duration);return voice;
  }

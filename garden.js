@@ -504,15 +504,25 @@ function hearBirdCall(source,kind,bout){
   if(scheduled>=(source.type==='sparrow'&&kind==='contact'?3:1))break;
  }
 }
-function emitCall(b,kind='contact',reply=null){
+function emitCall(b,kind='contact',reply=null,continuation=false){
  if(b.callTime>0||b.x<0||b.x>N||b.y<0||b.y>N)return false;
- b.callKind=kind;b.callTime= b.type==='pigeon'?(kind==='alarm'?.25:kind==='contact'?1.2:1.5)/b.callPace:b.type==='wagtail'?.32/b.callPace:(kind==='alarm'?.6:.26)/b.callPace;b.callElapsed=0;
+ b.callKind=kind;b.callTime= b.type==='pigeon'?(kind==='alarm'?.25:kind==='contact'?1.1:1.5)/b.callPace:b.type==='wagtail'?.32/b.callPace:(kind==='alarm'?.6:.26)/b.callPace;b.callElapsed=0;
+ if(b.type==='pigeon'&&kind==='contact'&&!continuation){b.cooRemaining=2+Math.floor(rand(0,3));b.cooGap=rand(.07,.17)/b.callPace;if(['look','rest','sit'].includes(b.state))b.actionLeft=Math.max(b.actionLeft||0,(b.cooRemaining+1)*1.4/b.callPace);}
  globalThis.fieldSynth?.event('call',{id:b.soundId,type:b.type,kind,x:b.x,pitch:b.callPitch,pace:b.callPace,level:b.callGain});
+ if(continuation)return true;
  const bout=reply||{root:++callSequence,depth:0};b.lastAnsweredBout=bout.root;hearBirdCall(b,kind,bout);
  return true;
 }
 function updateCalling(b,dt){
  b.callTime=Math.max(0,(b.callTime||0)-dt);b.callElapsed=(b.callElapsed||0)+dt;b.callTimer-=dt;
+ if(b.type==='pigeon'&&(b.callTime>0||b.cooRemaining>0)&&(airborne(b)||['enter','leave','peck','preen','dust','guard'].includes(b.state)||b.state==='move'&&!(b.boutPause>0||b.navWait>0||b.turning)||b.alert>.65||b.oneLeg)){
+  b.cooRemaining=0;b.callTime=0;globalThis.fieldSynth?.event('call-stop',{id:b.soundId});
+ }
+ if(b.type==='pigeon'&&b.cooRemaining>0){
+  if(b.callReply){b.callReply.delay-=dt;b.callReply.ttl-=dt;if(b.callReply.ttl<=0||!birds.includes(b.callReply.source))b.callReply=null;}
+  if(b.callTime<=0){b.cooGap-=dt;if(b.cooGap<=0&&canAnswerCall(b,'contact')){b.cooRemaining--;emitCall(b,'contact',null,true);b.cooGap=rand(.07,.17)/b.callPace;if(!b.cooRemaining)b.callTimer=rand(2.5,5.2)/b.callPace;}}
+  return;
+ }
  if(b.callReply){const reply=b.callReply;reply.delay-=dt;reply.ttl-=dt;if(reply.ttl<=0||!birds.includes(reply.source)||Math.hypot(b.x-reply.source.x,b.y-reply.source.y)>120)b.callReply=null;else if(reply.delay<=0&&b.callTime<=0&&canAnswerCall(b,reply.kind)){b.callReply=null;if(emitCall(b,reply.kind,{root:reply.root,depth:reply.depth}))return;}}
  if(b.callTimer>0||b.callTime>0)return;
  const interval=b.type==='pigeon'?[2.5,5.2]:b.type==='sparrow'?[2,4.8]:airborne(b)?[1.6,3.7]:[2.5,5.5];b.callTimer=rand(...interval)/b.callPace;
