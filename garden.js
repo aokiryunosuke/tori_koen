@@ -1,4 +1,4 @@
-(()=>{'use strict';const N=192,canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{alpha:false}),ground=document.createElement('canvas'),g=ground.getContext('2d');canvas.width=canvas.height=N;ground.width=ground.height=N;ctx.imageSmoothingEnabled=false;const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches,rand=(a,b)=>a+Math.random()*(b-a);let leaves=[],air=[],birds=[],pendingMate=null,pairSequence=0,initialPile=null,shapeIndex=0,clock=0,fallPhase='quiet',fallTimer=rand(2,5),fallDuration=0,fallIntensity=0,nextLeaf=1,elapsed=0,last=0,rendered=0,paused=reduced,speed=1,amount=6,gust=null,nextGust=rand(16,32),nextSweep=rand(30,45),windX=2,windY=.3,windAngle=.14,targetAngle=.14,windStrength=2,targetStrength=2,windChange=rand(5,12),nextBird=rand(1,2.5),flockPhase='visiting',flockTimer=rand(28,44);const MAX_AIR=120,MAX_REST=360,MAX_BIRDS=8;const birdScale={pigeon:1.28,sparrow:.7,wagtail:.72};
+(()=>{'use strict';const N=192,canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{alpha:false}),ground=document.createElement('canvas'),g=ground.getContext('2d');canvas.width=canvas.height=N;ground.width=ground.height=N;ctx.imageSmoothingEnabled=false;const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches,rand=(a,b)=>a+Math.random()*(b-a);let leaves=[],air=[],birds=[],pendingMate=null,pendingSparrows=null,sparrowFlockSequence=0,pairSequence=0,initialPile=null,shapeIndex=0,clock=0,fallPhase='quiet',fallTimer=rand(2,5),fallDuration=0,fallIntensity=0,nextLeaf=1,elapsed=0,last=0,rendered=0,paused=reduced,speed=1,amount=6,gust=null,nextGust=rand(16,32),nextSweep=rand(30,45),windX=2,windY=.3,windAngle=.14,targetAngle=.14,windStrength=2,targetStrength=2,windChange=rand(5,12),nextBird=rand(1,2.5),flockPhase='visiting',flockTimer=rand(28,44);const MAX_AIR=120,MAX_REST=360,MAX_BIRDS=8;const birdScale={pigeon:1.28,sparrow:.7,wagtail:.72};
 // One world-space light: upper left to lower right. Offsets never rotate with a bird.
 const light={x:1,y:1};
 function shadowOffset(height){const d=Math.round(height);return{x:light.x*d,y:light.y*d}}
@@ -182,10 +182,51 @@ function flyingSprite(b){return b.type==='pigeon'?pigeonFlightSprites[b.morph??0
 function groundedSprite(b){if(b.type==='pigeon'){if(pigeonGait(b).walking){const mode=b.blink>0?'closed':b.membrane>0?'membrane':'open',head=Math.max(0,Math.min(2,Math.round(pigeonHeadOffset(b.step))+1));return pigeonWalkingSprites[mode][b.morph??0][head][Math.floor(b.step)%4];}const frames=b.blink>0?pigeonEyeSprites.closed:b.membrane>0?pigeonEyeSprites.membrane:pigeonGroundSprites;return frames[b.morph??0][b.state==='sit'?14+seatedPose(b):groundPose(b)];}if(b.type==='wagtail')return wagtailGroundSprites[b.sex||'male'][groundPose(b)];return birdSprites[b.type][groundPose(b)]}
 // Minimal action–environment coupling, inspired by enactivism, not a model of consciousness.
 const terrain={stones:[],plants:[],hollows:[]};
+const vegetationMask=new Uint16Array(N*N);
 const habitat={seeds:new Float32Array(144),insects:new Float32Array(144),cover:new Uint16Array(144)};
 const habitatCell=(x,y)=>clamp(Math.floor(y/16),0,11)*12+clamp(Math.floor(x/16),0,11);
 function resetHabitat(){for(let i=0;i<144;i++){habitat.seeds[i]=rand(.25,.9);habitat.insects[i]=rand(.2,.8)}habitat.cover.fill(0)}
 function updateHabitat(dt){habitat.cover.fill(0);for(const l of leaves)habitat.cover[habitatCell(l.x,l.y)]++;for(let i=0;i<144;i++){habitat.seeds[i]=Math.min(1,habitat.seeds[i]+dt*.0008);habitat.insects[i]=Math.min(1,habitat.insects[i]+dt*.0014)}}
+// Drawn soil traces are a temporary play affordance, not a claim about wild birds.
+const soilMarks=[],traceLayer=document.createElement('canvas'),traceInk=traceLayer.getContext('2d');traceLayer.width=traceLayer.height=N;let traceDirty=true,traceTick=0;
+function soilWritable(x,y){
+ if(terrain.stones.some(stone=>Math.hypot(x-stone.x,y-stone.y)<stone.r+3))return false;
+ // Protect every actual grass pixel, including the full widened brush and its lower lip.
+ const px=Math.round(x),py=Math.round(y);for(let yy=py;yy<=py+2;yy++)for(let xx=px-1;xx<=px+2;xx++)if(xx>=0&&xx<N&&yy>=0&&yy<N&&vegetationMask[yy*N+xx])return false;
+ return true;
+}
+function markSoilLine(a,b){
+ const distance=Math.hypot(b.x-a.x,b.y-a.y),steps=Math.max(1,Math.ceil(distance));
+ for(let i=0;i<=steps;i++){const x=clamp(a.x+(b.x-a.x)*i/steps,1,N-2),y=clamp(a.y+(b.y-a.y)*i/steps,1,N-2);
+  if(!soilWritable(x,y))continue;
+  const prev=soilMarks[soilMarks.length-1];if(prev&&Math.hypot(prev.x-x,prev.y-y)<.85){prev.age=0;continue;}
+  soilMarks.push({x,y,age:0});
+ }
+ if(soilMarks.length>600)soilMarks.splice(0,soilMarks.length-600);traceDirty=true;
+}
+function leafArrivalBreeze(){let count=0;for(const l of air)if(!l.windborne&&l.x>=-12&&l.x<=N+12&&l.y>=-12&&l.y<=N+12)count++;return Math.min(1,count/12+(fallPhase==='falling'?.2:0));}
+function ageSoilMarks(dt,wind=Math.hypot(windX,windY),sweeping=!!gust?.sweep,arrivals=leafArrivalBreeze()){if(!soilMarks.length)return;const erosion=14*(clamp(wind/45,0,1)**1.3)+(sweeping?12:0)+2.2*clamp(arrivals,0,1);for(const mark of soilMarks)mark.age=180-Math.max(0,180-mark.age)*Math.exp(-dt*erosion/180)+dt*.6;for(let i=soilMarks.length-1;i>=0;i--)if(soilMarks[i].age>=180)soilMarks.splice(i,1);traceTick+=dt;if(traceTick>=.25){traceTick=0;traceDirty=true;}}
+function drawSoilMarks(){if(traceDirty){traceInk.clearRect(0,0,N,N);for(const mark of soilMarks){const opacity=Math.max(0,1-mark.age/180),x=Math.round(mark.x),y=Math.round(mark.y);traceInk.globalAlpha=opacity*.32;traceInk.fillStyle='#a08760';traceInk.fillRect(x-1,y+2,4,1);traceInk.globalAlpha=opacity*.56;traceInk.fillStyle='#55432f';traceInk.fillRect(x-1,y,4,2);}traceInk.globalAlpha=1;traceDirty=false;}ctx.drawImage(traceLayer,0,0);}
+const traceSoundCells=new Float32Array(24*24);
+function traceSoundField(){
+ traceSoundCells.fill(0);for(const mark of soilMarks){const index=clamp(Math.floor(mark.y/8),0,23)*24+clamp(Math.floor(mark.x/8),0,23);traceSoundCells[index]=Math.max(traceSoundCells[index],Math.max(0,1-mark.age/180));}
+ const bands=Array.from({length:3},(_,i)=>({amount:0,x:32+i*64,y:96,spread:0,mass:0,sx:0,sy:0,sy2:0}));
+ for(let row=0;row<24;row++)for(let col=0;col<24;col++){const weight=traceSoundCells[row*24+col];if(!weight)continue;const band=bands[Math.floor(col/8)],x=col*8+4,y=row*8+4;band.mass+=weight;band.sx+=x*weight;band.sy+=y*weight;band.sy2+=y*y*weight;}
+ for(const band of bands)if(band.mass>0){band.amount=1-Math.exp(-band.mass/18);band.x=band.sx/band.mass;band.y=band.sy/band.mass;band.spread=clamp(Math.sqrt(Math.max(0,band.sy2/band.mass-band.y*band.y))/70,0,1);}
+ return bands;
+}
+function soilTraceTarget(b,entry=false){
+ if(!soilMarks.length||(b.alert||0)>.35)return null;
+ const clarity=soilMarks.reduce((sum,mark)=>sum+Math.max(0,1-mark.age/180),0)/soilMarks.length;b.traceAffinity??=rand(.48,.82);if(Math.random()>b.traceAffinity*clarity)return null;
+ let best=null,bestScore=-Infinity;
+ for(let i=0;i<24;i++){const mark=soilMarks[Math.floor((i+Math.random())/24*soilMarks.length)],x=mark.x+rand(-3,3),y=mark.y+rand(-3,3),distance=Math.hypot(x-b.x,y-b.y);
+  if(x<18||x>N-18||y<22||y>N-20||distance>(entry?220:78)||!canStep(b,x,y))continue;
+  if(b.avoidPatch&&b.age<b.avoidPatch.until&&Math.hypot(x-b.avoidPatch.x,y-b.avoidPatch.y)<44)continue;
+  if(b.territory&&Math.hypot(x-b.territory.x,y-b.territory.y)>48)continue;
+  const score=(1-mark.age/180)*(.55+Math.random()*.45)-distance*.004;if(score>bestScore){bestScore=score;best={x,y};}
+ }
+ return best;
+}
 function forageOpportunity(b){
  const store=b.type==='wagtail'?habitat.insects:habitat.seeds;let best=null,score=0;
  for(let row=Math.max(1,Math.floor(b.y/16)-2);row<=Math.min(10,Math.floor(b.y/16)+2);row++)for(let col=Math.max(1,Math.floor(b.x/16)-2);col<=Math.min(10,Math.floor(b.x/16)+2);col++){
@@ -195,24 +236,26 @@ function forageOpportunity(b){
 function consumeFood(b){const index=habitatCell(b.x,b.y),store=b.type==='wagtail'?habitat.insects:habitat.seeds;if(store[index]<.035)return false;store[index]=Math.max(0,store[index]-.13);b.hunger=Math.max(0,(b.hunger??.5)-.12);b.lastFoodCell=index;b.lastFeedAge=b.age;globalThis.fieldSynth?.event('peck');claimFeedingPatch(b);return true}
 function moveLitter(b,dx,dy){b.litterWait=(b.litterWait||0)-Math.hypot(dx,dy);if(b.litterWait>0)return;b.litterWait=5;let moved=0;for(const l of leaves)if(Math.hypot(l.x-b.x,l.y-b.y-5)<8){l.x+=dx*1.5;l.y+=dy*1.5;if(++moved===2)break}}
 function flightPose(b){return b.wingMode==='fold'?FLIGHT_FOLD:Math.floor(b.wingClock*flightProfiles[b.type].beat*8)%8}
-function tailPose(b){return Math.floor(b.tailTime*4)%4}
+function wagtailWalking(b){return b.type==='wagtail'&&['enter','move','leave'].includes(b.state)&&!b.turning&&!(b.navWait>0)&&!(b.boutPause>0);}
+function tailPose(b){return wagtailWalking(b)?3:Math.floor(b.tailTime*4)%4}
 // Terrain is drawn once, keeping the animated view inexpensive.
+function plantPixel(x,y,width=1,height=1){g.fillRect(x,y,width,height);for(let yy=Math.max(0,y);yy<Math.min(N,y+height);yy++)for(let xx=Math.max(0,x);xx<Math.min(N,x+width);xx++)vegetationMask[yy*N+xx]=terrain.plants.length+1;}
 function drawRosette(x,y,size,dry=.2){
  const count=Math.floor(rand(7,11)),rotation=rand(0,Math.PI*2);
  for(let j=0;j<count;j++){const dead=Math.random()<dry,angle=rotation+j/count*Math.PI*2+rand(-.16,.16),length=rand(4,7)*size,width=rand(1.1,1.8)*size,dx=Math.cos(angle),dy=Math.sin(angle);
- for(let t=1;t<=length;t++){const half=width*Math.sin(Math.PI*t/(length+1));for(let w=-Math.ceil(half);w<=Math.ceil(half);w++)if(Math.abs(w)<=half){g.fillStyle=dead?(w<0?'#78694a':'#8d7b55'):(w<0?'#596240':'#6d7449');g.fillRect(Math.round(x+dx*t-dy*w),Math.round(y+dy*t+dx*w),1,1)}g.fillStyle=dead?'#a18b60':'#899061';g.fillRect(Math.round(x+dx*t),Math.round(y+dy*t),1,1)}}
- g.fillStyle='#495537';g.fillRect(x,y,2,1);
+ for(let t=1;t<=length;t++){const half=width*Math.sin(Math.PI*t/(length+1));for(let w=-Math.ceil(half);w<=Math.ceil(half);w++)if(Math.abs(w)<=half){g.fillStyle=dead?(w<0?'#78694a':'#8d7b55'):(w<0?'#596240':'#6d7449');plantPixel(Math.round(x+dx*t-dy*w),Math.round(y+dy*t+dx*w),1,1)}g.fillStyle=dead?'#a18b60':'#899061';plantPixel(Math.round(x+dx*t),Math.round(y+dy*t),1,1)}}
+ g.fillStyle='#495537';plantPixel(x,y,2,1);
 }
 function drawTuft(x,y,size,dry=.2){
  const count=Math.floor(rand(5,9)),rotation=rand(0,Math.PI*2);
- for(let j=0;j<count;j++){const angle=rotation+j/count*Math.PI*2+rand(-.35,.35),length=rand(3,7)*size,bend=rand(-.5,.5);for(let t=0;t<length;t++){const a=angle+bend*t/length;g.fillStyle=j/count<dry?'#96916a':j%2?'#657044':'#7d8451';g.fillRect(Math.round(x+Math.cos(a)*t),Math.round(y+Math.sin(a)*t*.7),1,1)}}
+ for(let j=0;j<count;j++){const angle=rotation+j/count*Math.PI*2+rand(-.35,.35),length=rand(3,7)*size,bend=rand(-.5,.5);for(let t=0;t<length;t++){const a=angle+bend*t/length;g.fillStyle=j/count<dry?'#96916a':j%2?'#657044':'#7d8451';plantPixel(Math.round(x+Math.cos(a)*t),Math.round(y+Math.sin(a)*t*.7),1,1)}}
 }
 function sandDepth(x,y){const dx=(N-x)/dustPatch.rx,dy=(N-y)/dustPatch.ry,angle=Math.atan2(dy,dx),edge=1+.065*Math.sin(angle*7)+.035*Math.sin(angle*13);return Math.max(0,1-Math.hypot(dx,dy)/edge)}
 function stampDustHollow(x,y){if(!inDustPatch(x,y,4))return;const existing=terrain.hollows.find(h=>Math.hypot(h.x-x,h.y-y)<7);if(!existing){terrain.hollows.push({x,y});if(terrain.hollows.length>12)terrain.hollows.shift()}for(let dy=-3;dy<=3;dy++)for(let dx=-6;dx<=6;dx++){const r=(dx/6)**2+(dy/3)**2;if(r<.75){if(Math.random()<.55){g.fillStyle='#79674f';g.fillRect(Math.round(x+dx),Math.round(y+dy),1,1)}}else if(r<1.2&&Math.random()<.5){g.fillStyle='#948062';g.fillRect(Math.round(x+dx),Math.round(y+dy),1,1)}}}
 function drawStone(stone){const {x,y,r}=stone;const cast=shadowOffset(Math.max(1,r*.35));g.save();g.globalAlpha=.13;g.fillStyle='#30291e';for(let dy=-r;dy<=r;dy++){const w=Math.round(Math.sqrt(Math.max(0,1-(dy/(r+1))**2))*r);g.fillRect(x-w+cast.x,y+dy+cast.y,w*2,1)}g.restore();for(let dy=-r;dy<=r;dy++){const w=Math.max(1,Math.round(Math.sqrt(Math.max(0,1-(dy/(r+1))**2))*r));g.fillStyle=dy<0?'#a29c87':dy<r-1?'#8c8977':'#716f60';g.fillRect(x-w+(dy%2),y+dy,w*2,1)}g.fillStyle='#b4ad97';g.fillRect(x-r+2,y-r+1,Math.max(1,r-1),1)}
 function stoneClear(b,x,y){const foot=b.type==='pigeon'?3.5:2;return terrain.stones.every(s=>!s.solid||Math.hypot(x-s.x,y+5-s.y)>s.r+foot)}
 function earth(){
- resetHabitat();terrain.stones=[];terrain.plants=[];terrain.hollows=[];
+ resetHabitat();vegetationMask.fill(0);terrain.stones=[];terrain.plants=[];terrain.hollows=[];
  g.fillStyle='#796248';g.fillRect(0,0,N,N);
  const colors=['#715c44','#826b50','#8c7456','#69563f'];for(let i=0;i<2600;i++){g.fillStyle=colors[i%4];g.fillRect(Math.floor(rand(0,N)),Math.floor(rand(0,N)),1,1)}
  g.fillStyle='#95815f';for(let i=0;i<34;i++)g.fillRect(Math.floor(rand(0,N)),Math.floor(rand(0,N)),2,1);
@@ -259,6 +302,21 @@ function updateWind(dt){
 function advance(l,dt){const oldX=l.x,oldY=l.y;l.age+=dt;const u=Math.min(l.age/l.duration,1);if(l.windborne){const drag=1-Math.exp(-dt*.65),f=.85+.15*Math.sin(elapsed*1.4+l.p);let flowX=windX,flowY=windY;if(l.swept){const magnitude=Math.hypot(flowX,flowY);if(magnitude>.01){const momentum=Math.max(1,18/magnitude);flowX*=momentum;flowY*=momentum}else{const velocity=Math.hypot(l.vx,l.vy)||1;flowX=l.vx/velocity*18;flowY=l.vy/velocity*18}}l.vx+=(flowX*f-l.vx)*drag*(l.swept?.35:1);l.vy+=(flowY*f-l.vy)*drag*(l.swept?.35:1);l.x+=l.vx*dt;l.y+=l.vy*dt;l.z=l.height*Math.sin(Math.PI*u);l.a+=l.spin*dt*(.12+l.z)}else{const travel=1-(1-u)**2;l.offsetX+=windX*dt*.12*Math.sin(Math.PI*u);l.offsetY+=windY*dt*.12*Math.sin(Math.PI*u);l.x=l.startX+(l.targetX-l.startX)*travel+Math.sin(u*Math.PI*2+l.p)*Math.sin(u*Math.PI)*l.sway+l.offsetX;l.y=l.startY+(l.targetY-l.startY)*travel+Math.sin(u*Math.PI*2)*Math.sin(u*Math.PI)*2+l.offsetY;l.z=l.height*(1-u);l.a+=l.spin*dt*l.z}divertLeaf(l,oldX,oldY,dt);return (!l.swept&&u>=1)||(l.windborne&&(l.x< -24||l.x>N+24||l.y< -24||l.y>N+24))}
 function chooseBird(){const r=Math.random();return r<.6?'pigeon':r<.9?'sparrow':'wagtail'}
 function setBirdTarget(b,x,y){b.tx=x;b.ty=y;b.route=null;b.navClock=0;if(b.navHeading===undefined){b.navHeading=b.heading=Math.atan2(y-b.y,x-b.x);b.dir=Math.cos(b.heading)>=0?1:-1}}
+function fingerAvoid(b,x,y){
+ if(b.type!=='pigeon'||airborne(b)||b.state==='leave')return false;
+ if(b.age<(b.fingerAvoidUntil||0))return Math.hypot(b.x-x,b.y-y)>12||b.age-(b.fingerAvoidAge||0)<.8;
+ const away=Math.atan2(b.y-y,b.x-x);for(const turn of [0,.65,-.65,1.1,-1.1]){const distance=rand(15,23),tx=clamp(b.x+Math.cos(away+turn)*distance,16,N-16),ty=clamp(b.y+Math.sin(away+turn)*distance,22,N-20);
+  if(Math.hypot(tx-x,ty-y)<Math.hypot(b.x-x,b.y-y)+8||!canStep(b,tx,ty))continue;
+  beginState(b,'move',6);b.intent='fingerAvoid';b.stayFor=Math.max(b.stayFor||0,b.age+7);b.prey=null;b.sally=null;b.followFlight=null;b.pace=rand(1.05,1.22);b.boutPause=0;b.fingerAvoidAge=b.age;b.fingerAvoidUntil=b.age+rand(2.4,3.5);b.ignoreFlockUntil=b.age+5;b.alert=Math.max(b.alert||0,.4);setBirdTarget(b,tx,ty);return true;
+ }
+ return false;
+}
+function chooseWagtailWalk(b,mode='normal'){if(b.type!=='wagtail')return;b.walkMode=mode;b.walkFactor=mode==='fast'?(b.intent==='hunt'?rand(2.05,2.4):rand(1.7,1.95)):rand(.9,1.1);b.walkBlend??=1;}
+function updateWagtailWalk(b,dt){if(b.type!=='wagtail')return;
+ const urgent=['defend','retreat'].includes(b.intent),pursuing=b.intent==='hunt'&&b.prey&&Math.hypot(b.tx-b.x,b.ty-b.y)>6;
+ if(urgent)b.boutPause=0;const mode=urgent||pursuing?'fast':'normal';const reason=urgent?'urgent':pursuing?'pursuit':'search';if(b.walkMode!==mode||b.walkReason!==reason){chooseWagtailWalk(b,mode);b.walkReason=reason;}
+ b.walkBlend+=(b.walkFactor-b.walkBlend)*(1-Math.exp(-dt*6));b.walkDrive=clamp((b.walkBlend-1)/.9,0,1);
+}
 function startWalkExit(b){
  if(airborne(b)||b.followFlight||b.state==='leave')return;
  beginState(b,'leave',999);b.prey=null;b.pace=rand(.85,1.1);b.boutPause=0;b.hopsLeft=4;b.hopWait=.1;b.exitAge=0;
@@ -281,16 +339,18 @@ function beginState(b,state,duration){b.state=state;b.actionTime=0;b.actionLeft=
 function startLook(b,duration=rand(.6,1.6)){beginState(b,'look',duration);b.lookNext=rand(.18,.5)}
 function startPeck(b){beginState(b,'peck',b.type==='pigeon'?rand(1.5,3):b.type==='sparrow'?rand(1.2,2.2):rand(.5,1));b.pecksLeft=Math.floor(b.type==='pigeon'?rand(3,7):b.type==='sparrow'?rand(1,4):rand(1,3));b.nextPeck=rand(.1,.25)}
 function startMove(b,intent='forage'){
+ chooseWagtailWalk(b,'normal');if(b.type==='wagtail'){b.scanTravel=0;b.scanAfter=rand(9,19);}
  beginState(b,'move',b.type==='wagtail'?rand(.6,1.4):rand(1.5,3.8));b.intent=intent;b.pace=rand(.8,1.2)*b.temperament;b.hopsLeft=Math.floor(rand(2,5));b.hopWait=rand(.05,.18);b.boutPause=0;
  if(intent==='bath'){const spot=findBathSpot(b);if(!spot){startLook(b);return}b.bathTarget=spot;setBirdTarget(b,spot.x,spot.y);b.actionLeft=Math.min(42,Math.hypot(spot.x-b.x,spot.y-b.y)/4+9);b.stayFor=Math.max(b.stayFor,b.age+b.actionLeft+9);return}
 
  const angle=b.heading+rand(-1.8,1.8),distance=b.type==='wagtail'?rand(14,34):b.type==='sparrow'?rand(9,22):rand(8,24);
  let x=b.x+Math.cos(angle)*distance,y=b.y+Math.sin(angle)*distance;const opportunity=forageOpportunity(b);if((intent==='forage'||intent==='hunt')&&opportunity){x=opportunity.x;y=opportunity.y}
- if(b.type==='sparrow'){const peers=birds.filter(o=>o!==b&&o.type==='sparrow'&&!airborne(o));if(peers.length){const peer=peers[Math.floor(rand(0,peers.length))];if(Math.hypot(peer.x-b.x,peer.y-b.y)>52){x=peer.x+Math.cos(angle)*rand(26,40);y=peer.y+Math.sin(angle)*rand(20,32)}}}
+ if(intent==='forage'||intent==='hunt'){const trace=soilTraceTarget(b);if(trace){x=trace.x;y=trace.y;}}
+ if(b.type==='sparrow'){const allPeers=birds.filter(o=>o!==b&&o.type==='sparrow'&&!airborne(o)),cohort=allPeers.filter(o=>b.flockTag&&o.flockTag===b.flockTag),peers=cohort.length?cohort:allPeers;if(peers.length){const peer=peers[Math.floor(rand(0,peers.length))];if(Math.hypot(peer.x-b.x,peer.y-b.y)>52){x=peer.x+Math.cos(angle)*rand(26,40);y=peer.y+Math.sin(angle)*rand(20,32)}}}
  if(b.type==='wagtail'&&b.partner&&birds.includes(b.partner)&&!airborne(b.partner)&&Math.hypot(b.partner.x-b.x,b.partner.y-b.y)>60){x=b.partner.x+Math.cos(angle)*38;y=b.partner.y+Math.sin(angle)*30}
  if(b.type==='wagtail'&&b.territory&&Math.hypot(x-b.territory.x,y-b.territory.y)>48){x=b.territory.x+Math.cos(angle)*rand(8,24);y=b.territory.y+Math.sin(angle)*rand(8,24)}
  setBirdTarget(b,clamp(x,18,N-18),clamp(y,22,N-20));
- if(b.type==='wagtail'&&intent==='hunt'){b.prey={x:b.tx,y:b.ty,phase:rand(0,6.28)};b.pace*=1.25}
+ if(b.type==='wagtail'&&intent==='hunt'){b.prey=Math.random()<.42?{x:b.tx,y:b.ty,phase:rand(0,6.28)}:null;if(b.prey){for(let i=0;i<10;i++){const a=b.heading+rand(-1.2,1.2),r=rand(45,85),px=clamp(b.x+Math.cos(a)*r,18,N-18),py=clamp(b.y+Math.sin(a)*r,22,N-20);if(Math.hypot(px-b.x,py-b.y)<35||!canStep(b,px,py)||(b.territory&&Math.hypot(px-b.territory.x,py-b.territory.y)>48)||(b.avoidPatch&&b.age<b.avoidPatch.until&&Math.hypot(px-b.avoidPatch.x,py-b.avoidPatch.y)<44))continue;setBirdTarget(b,px,py);break;}b.prey.x=b.tx;b.prey.y=b.ty;chooseWagtailWalk(b,'fast');b.actionLeft=clamp(Math.hypot(b.tx-b.x,b.ty-b.y)/(b.speed*b.pace*b.walkFactor)+3,2.5,6.5);b.stayFor=Math.max(b.stayFor,b.age+b.actionLeft+1);}}
 }
 function bathCover(x,y){let count=0;for(const l of leaves)if(Math.hypot(l.x-x,l.y-y)<11)count++;return count}
 function findBathSpot(b=null){let best=null,bestScore=Infinity;for(let i=0;i<18;i++){const x=rand(N-dustPatch.rx*.88,N-18),y=rand(N-dustPatch.ry*.88,N-18);if(!inDustPatch(x,y,7)||(b&&!canStep(b,x,y)))continue;const cover=bathCover(x,y);if(cover>5)continue;const hollowDistance=terrain.hollows.length?Math.min(...terrain.hollows.map(h=>Math.hypot(h.x-x,h.y-y))):20,score=cover*9+(b?Math.hypot(x-b.x,y-b.y):0)+Math.min(15,hollowDistance)*.3;if(score<bestScore){bestScore=score;best={x,y}}}return best}
@@ -303,7 +363,7 @@ function startSally(b){
  if(!path){startLook(b);return}
  beginState(b,'sally',path.duration);if(b.type==='wagtail')b.callTimer=Math.min(b.callTimer??1,rand(.15,.5));globalThis.fieldSynth?.event('flight');b.sally=path;b.prey={x:path.catchX,y:path.catchY,phase:0};b.wingClock=0;b.wingTimer=.5;b.wingMode='flap';b.flightBob=0;b.z=0;
 }
-function finishMove(b){const intent=b.intent;b.intent=null;if(intent==='defend'){endDefence(b);return}if(intent==='retreat'||intent==='return'){startLook(b,rand(.6,1.2));return}if(intent==='hunt'&&Math.hypot(b.tx-b.x,b.ty-b.y)>6){b.prey=null;startLook(b);return}if(intent==='bath'&&b.bathTarget&&Math.hypot(b.x-b.bathTarget.x,b.y-b.bathTarget.y)<4&&inDustPatch(b.x,b.y)&&bathCover(b.x,b.y)<=5){beginState(b,'dust',rand(4,7));return}if(intent==='forage'||intent==='hunt'){startPeck(b);return}startLook(b)}
+function finishMove(b){const intent=b.intent;b.intent=null;if(intent==='defend'){endDefence(b);return}if(intent==='fingerAvoid'||intent==='retreat'||intent==='return'){startLook(b,rand(.6,1.2));return}if(intent==='hunt'&&Math.hypot(b.tx-b.x,b.ty-b.y)>6){b.prey=null;startLook(b);return}if(intent==='bath'&&b.bathTarget&&Math.hypot(b.x-b.bathTarget.x,b.y-b.bathTarget.y)<4&&inDustPatch(b.x,b.y)&&bathCover(b.x,b.y)<=5){beginState(b,'dust',rand(4,7));return}if(intent==='forage'||intent==='hunt'){startPeck(b);return}startLook(b)}
 function nextAction(b){
  b.prey=null;const previous=b.state,r=Math.random();if(previous==='ruffle'&&b.afterRuffle==='preen'){b.afterRuffle=null;beginState(b,'preen',rand(2,4));return}b.hop=0;b.peck=0;
  if(b.age>b.stayFor||(b.age>7&&r<.045)){depart(b);return}if((b.alert||0)>.55){startLook(b,rand(.8,1.8));return}if(b.socialFood&&b.socialFood.until>b.age&&(b.hunger??0)>.45&&previous==='look'&&r<.65){startMove(b,b.type==='wagtail'?'hunt':'forage');return}
@@ -359,8 +419,10 @@ function walkAround(b,dx,dy,dt){
 const sittingSprites=[14,15,16,17,18,19].map(frame=>birdSprites.pigeon[frame]);
 function seatedPose(b){return b.actionTime<.3?0:b.actionTime<.7?1:b.watchUntil>b.age?(b.watchBack?4:5):b.blink>0?3:2}
 
-function spawnBird(options={}){if(birds.length>=MAX_BIRDS)return null;const type=options.type||chooseBird(),side=options.side??Math.floor(rand(0,4)),b={soundId:++voiceSequence,type,morph:choosePigeonMorph(),sex:type==='wagtail'?(options.sex||(Math.random()<.5?'male':'female')):null,entrySide:side,hunger:rand(.25,.6),fatigue:rand(.15,.55),alert:0,x:side===0?-18:side===1?N+18:rand(20,N-20),y:side===2?-18:side===3?N+18:rand(20,N-20),dir:1,heading:0,age:0,stayFor:rand(14,36),state:'enter',actionTime:0,actionLeft:12,peck:0,step:0,speed:type==='pigeon'?rand(6,9):type==='sparrow'?rand(8,11):rand(19,26),pace:1,wiggle:rand(0,6.28),hop:0,hopWait:rand(.1,.3),tailTime:rand(0,1),tailRate:rand(1.3,2.2),tailPause:0,tailBouts:Math.floor(rand(3,7)),temperament:rand(.85,1.15),followBias:rand(.72,.94),ignoreFlockUntil:0,scanPose:6,handling:0,boutPause:0,hopsLeft:4,boldness:rand(.2,.9),tapTolerance:Math.random(),callPitch:rand(.93,1.07),callPace:rand(.86,1.15),callGain:rand(.75,1.1),callTimer:rand(2,7),callTime:0,socialWait:rand(.3,1),socialCooldown:0,gazeReadyAt:0,watchUntil:0,z:0};if(options.anchor){const offset=Math.random()<.5?-48:48;if(side<2)b.y=clamp(options.anchor.y+offset,24,N-24);else b.x=clamp(options.anchor.x+offset,24,N-24)}for(let attempt=0;attempt<16&&!options.anchor&&!canStep(b,b.x,b.y);attempt++){const edge=Math.floor(rand(0,4));b.x=edge===0?-18:edge===1?N+18:rand(20,N-20);b.y=edge===2?-18:edge===3?N+18:rand(20,N-20)}if(!canStep(b,b.x,b.y))return;setBirdTarget(b,rand(24,N-24),rand(24,N-24));if(type==='sparrow'&&Math.random()<.32){const spot=findBathSpot(b);if(spot){b.entryBath=true;b.bathTarget=spot;setBirdTarget(b,spot.x,spot.y);b.actionLeft=Math.min(42,Math.hypot(spot.x-b.x,spot.y-b.y)/4+9);b.stayFor=Math.max(b.stayFor,b.actionLeft+9)}}birds.push(b);return b}
-function spawnVisitor(){const lead=spawnBird();if(lead&&lead.type==='wagtail'&&!pendingMate&&birds.length<MAX_BIRDS&&Math.random()<.28){pendingMate={lead,delay:rand(.8,1.6)}}return lead}
+function spawnBird(options={}){if(birds.length>=MAX_BIRDS)return null;const type=options.type||chooseBird(),side=options.side??Math.floor(rand(0,4)),b={soundId:++voiceSequence,type,morph:choosePigeonMorph(),sex:type==='wagtail'?(options.sex||(Math.random()<.5?'male':'female')):null,entrySide:side,hunger:rand(.25,.6),fatigue:rand(.15,.55),alert:0,x:side===0?-18:side===1?N+18:rand(20,N-20),y:side===2?-18:side===3?N+18:rand(20,N-20),dir:1,heading:0,age:0,stayFor:rand(14,36),state:'enter',actionTime:0,actionLeft:12,peck:0,step:0,speed:type==='pigeon'?rand(6,9):type==='sparrow'?rand(8,11):rand(15,20),pace:1,wiggle:rand(0,6.28),hop:0,hopWait:rand(.1,.3),tailTime:rand(0,1),tailRate:rand(1.3,2.2),tailPause:0,tailBouts:Math.floor(rand(3,7)),temperament:rand(.85,1.15),followBias:rand(.72,.94),ignoreFlockUntil:0,scanPose:6,handling:0,boutPause:0,hopsLeft:4,boldness:rand(.2,.9),tapTolerance:Math.random(),callPitch:rand(.93,1.07),callPace:rand(.86,1.15),callGain:rand(.75,1.1),callTimer:rand(2,7),callTime:0,socialWait:rand(.3,1),socialCooldown:0,gazeReadyAt:0,watchUntil:0,z:0};if(options.entryCoord!=null){if(side<2)b.y=clamp(options.entryCoord,18,N-18);else b.x=clamp(options.entryCoord,18,N-18)}if(options.anchor){const offset=Math.random()<.5?-48:48;if(side<2)b.y=clamp(options.anchor.y+offset,24,N-24);else b.x=clamp(options.anchor.x+offset,24,N-24)}for(let attempt=0;attempt<16&&!options.anchor&&options.entryCoord==null&&!canStep(b,b.x,b.y);attempt++){const edge=Math.floor(rand(0,4));b.x=edge===0?-18:edge===1?N+18:rand(20,N-20);b.y=edge===2?-18:edge===3?N+18:rand(20,N-20)}if(!canStep(b,b.x,b.y))return;setBirdTarget(b,rand(24,N-24),rand(24,N-24));const trace=soilTraceTarget(b,true);if(trace)setBirdTarget(b,trace.x,trace.y);if(type==='sparrow'&&Math.random()<.32){const spot=findBathSpot(b);if(spot){b.entryBath=true;b.bathTarget=spot;setBirdTarget(b,spot.x,spot.y);b.actionLeft=Math.min(42,Math.hypot(spot.x-b.x,spot.y-b.y)/4+9);b.stayFor=Math.max(b.stayFor,b.actionLeft+9)}}birds.push(b);return b}
+function spawnVisitor(options={}){const lead=spawnBird(options);if(lead&&lead.type==='wagtail'&&!pendingMate&&birds.length<MAX_BIRDS&&Math.random()<.28){pendingMate={lead,delay:rand(.8,1.6)}}if(lead&&lead.type==='sparrow'&&!pendingSparrows&&Math.random()<.5){const remaining=Math.min(Math.floor(rand(1,5)),MAX_BIRDS-birds.length-(pendingMate?1:0));if(remaining>0){lead.flockTag=++sparrowFlockSequence;pendingSparrows={lead,remaining,index:0,delay:rand(.35,.8),side:lead.entrySide,coord:lead.entrySide<2?lead.y:lead.x,aim:{x:lead.tx,y:lead.ty},failures:0}}}return lead}
+function updateSparrowArrival(dt){const p=pendingSparrows;if(!p)return;if(flockPhase!=='visiting'||!birds.includes(p.lead)||airborne(p.lead)||p.lead.alert>.6){pendingSparrows=null;return}p.delay-=dt;if(p.delay>0)return;if(birds.length+(pendingMate?1:0)>=MAX_BIRDS){pendingSparrows=null;return}const n=p.index+1,offset=(n%2?1:-1)*Math.ceil(n/2)*24,b=spawnBird({type:'sparrow',side:p.side,entryCoord:p.coord+offset});if(!b){p.delay=.4;if(++p.failures>=5)pendingSparrows=null;return}b.flockTag=p.lead.flockTag;const x=clamp(p.aim.x+rand(-30,30),24,N-24),y=clamp(p.aim.y+rand(-24,24),24,N-24);if(canStep(b,x,y)){setBirdTarget(b,x,y);b.entryBath=false;}p.index++;p.remaining--;p.delay=rand(.35,.9);if(!p.remaining)pendingSparrows=null;}
+
 function updatePairArrival(dt){if(!pendingMate)return;pendingMate.delay-=dt;if(flockPhase!=='visiting'||!birds.includes(pendingMate.lead)||airborne(pendingMate.lead)){pendingMate=null;return}if(pendingMate.delay<=0){const lead=pendingMate.lead,mate=spawnBird({type:'wagtail',side:lead.entrySide,anchor:lead,sex:lead.sex==='male'?'female':'male'});if(mate){lead.partner=mate;mate.partner=lead;lead.pairId=mate.pairId=++pairSequence;const axis=lead.entrySide<2?'y':'x',offset=mate[axis]>lead[axis]?36:-36;setBirdTarget(mate,clamp(lead.tx+(axis==='x'?offset:0),24,N-24),clamp(lead.ty+(axis==='y'?offset:0),24,N-24))}pendingMate=null}}
 // Winter companions are tolerated associates, not an asserted breeding bond.
 function territorialBusy(b){return b.state==='guard'||['defend','retreat','return'].includes(b.intent)&&b.state==='move'}
@@ -408,7 +470,7 @@ function updateSocial(b,dt){
  }
 }
 function updateTail(b,dt){
- if(b.type!=='wagtail')return;
+ if(b.type!=='wagtail'||wagtailWalking(b))return;
  if(b.tailPause>0){b.tailPause-=dt;return}
  const before=Math.floor(b.tailTime);b.tailTime+=dt*b.tailRate;
  if(Math.floor(b.tailTime)>before&&--b.tailBouts<=0){b.tailPause=rand(.15,.55);b.tailBouts=Math.floor(rand(3,7));b.tailRate=rand(1.3,2.2)}
@@ -424,23 +486,53 @@ function groundPose(b){
  if(b.state==='move'||b.state==='enter'||b.state==='leave')return b.turning||b.navWait>0||b.boutPause>0?6:Math.floor(b.step)%4;
  return 6;
 }
-function emitCall(b,kind='contact'){
+let callSequence=0;
+function canAnswerCall(b,kind){if(b.x<0||b.x>N||b.y<0||b.y>N||b.state==='leave'||['peck','preen','dust'].includes(b.state)||b.oneLeg)return false;if(kind==='alarm')return true;if((b.alert||0)>.6)return false;if(b.type==='pigeon')return !airborne(b)&&(['look','rest','sit'].includes(b.state)||b.state==='move'&&(b.boutPause>0||b.navWait>0||b.turning));return true;}
+function hearBirdCall(source,kind,bout){
+ const limit=source.type==='sparrow'&&kind==='contact'?2:1;if(bout.depth>=limit)return;
+ let scheduled=0;const candidates=birds.filter(other=>other!==source&&other.type===source.type&&Math.hypot(other.x-source.x,other.y-source.y)<(source.type==='sparrow'?110:85));
+ // A strong nearby alarm can attract attention without forcing every species to vocalise.
+ if(kind==='alarm')for(const other of birds)if(other!==source&&other.type!==source.type&&Math.hypot(other.x-source.x,other.y-source.y)<80)other.alert=Math.max(other.alert||0,.35);
+ for(const other of candidates){if(other.callTime>0||other.lastAnsweredBout===bout.root||other.age<(other.replyReadyAt||0)||!canAnswerCall(other,kind))continue;
+  if(other.callReply&&kind!=='alarm')continue;
+  const distance=Math.hypot(other.x-source.x,other.y-source.y),bias=other.callResponseBias??=.82+(other.soundId*37%31)/100;
+  let chance=source.type==='sparrow'?.87:source.type==='pigeon'?.42:other.partner===source?.5:.24;
+  if(kind==='alarm')chance=source.type==='sparrow'?.78:source.type==='wagtail'?.6:.3;
+  if(Math.random()>chance*bias*(1-distance/240))continue;
+  const delay=source.type==='sparrow'?rand(.25,1.1):source.type==='pigeon'?rand(.9,2.2):rand(.4,1.3),replyKind=kind==='alarm'?'alarm':other.type!=='pigeon'&&airborne(other)?'flight':'contact';
+  other.callReply={source,kind:replyKind,delay:delay+scheduled*.13,ttl:3.8,root:bout.root,depth:bout.depth+1};other.lastAnsweredBout=bout.root;other.replyReadyAt=other.age+rand(2.2,4.5);scheduled++;
+  if(scheduled>=(source.type==='sparrow'&&kind==='contact'?3:1))break;
+ }
+}
+function emitCall(b,kind='contact',reply=null){
  if(b.callTime>0||b.x<0||b.x>N||b.y<0||b.y>N)return false;
- b.callKind=kind;b.callTime= b.type==='pigeon'?(kind==='alarm'?.25:1.5)/b.callPace:b.type==='wagtail'?.32/b.callPace:(kind==='alarm'?.6:.2)/b.callPace;b.callElapsed=0;
+ b.callKind=kind;b.callTime= b.type==='pigeon'?(kind==='alarm'?.25:kind==='contact'?.75:1.5)/b.callPace:b.type==='wagtail'?.32/b.callPace:(kind==='alarm'?.6:.26)/b.callPace;b.callElapsed=0;
  globalThis.fieldSynth?.event('call',{id:b.soundId,type:b.type,kind,x:b.x,pitch:b.callPitch,pace:b.callPace,level:b.callGain});
+ const bout=reply||{root:++callSequence,depth:0};b.lastAnsweredBout=bout.root;hearBirdCall(b,kind,bout);
  return true;
 }
 function updateCalling(b,dt){
  b.callTime=Math.max(0,(b.callTime||0)-dt);b.callElapsed=(b.callElapsed||0)+dt;b.callTimer-=dt;
+ if(b.callReply){const reply=b.callReply;reply.delay-=dt;reply.ttl-=dt;if(reply.ttl<=0||!birds.includes(reply.source)||Math.hypot(b.x-reply.source.x,b.y-reply.source.y)>120)b.callReply=null;else if(reply.delay<=0&&b.callTime<=0&&canAnswerCall(b,reply.kind)){b.callReply=null;if(emitCall(b,reply.kind,{root:reply.root,depth:reply.depth}))return;}}
  if(b.callTimer>0||b.callTime>0)return;
- b.callTimer=(b.type==='pigeon'?rand(3,7):rand(4,12))/b.callPace;
- if(b.state==='peck'||b.state==='preen'||b.state==='dust'||b.state==='sit'||b.oneLeg)return;
- const peers=birds.filter(o=>o!==b&&o.type===b.type&&Math.hypot(o.x-b.x,o.y-b.y)<80);
+ const interval=b.type==='pigeon'?[2.5,5.2]:b.type==='sparrow'?[2,4.8]:airborne(b)?[1.6,3.7]:[2.5,5.5];b.callTimer=rand(...interval)/b.callPace;
+ // Beaks occupied in feeding/preening and vigorous dust bathing stay quiet.
+ if(['peck','preen','dust'].includes(b.state)||b.oneLeg){b.callTimer=rand(.8,1.8)/b.callPace;return;}
+ const peers=birds.filter(o=>o!==b&&o.type===b.type&&o.state!=='leave'&&Math.hypot(o.x-b.x,o.y-b.y)<100);
  if(b.state==='guard'||b.alert>.65){emitCall(b,'alarm');return;}
+ if(b.type==='pigeon'){
+  // Soft flock contact, not an automatic courtship/nest song on every rest.
+  const groundedPeers=peers.filter(o=>!airborne(o)),pausedWalk=b.state==='move'&&(b.boutPause>0||b.navWait>0||b.turning);
+  if(!airborne(b)&&groundedPeers.length&&(['look','rest','sit'].includes(b.state)||pausedWalk)&&Math.random()<(b.state==='sit'?.52:.82))emitCall(b,'contact');
+  return;
+ }
  if(b.type==='wagtail'&&airborne(b)){emitCall(b,'flight');return;}
- if(b.type==='sparrow'&&peers.length&&Math.random()<.65){emitCall(b,'contact');for(const o of peers)if(o.callTimer>1.6)o.callTimer=rand(.6,1.6);return;}
- if(b.type==='pigeon'&&!airborne(b)&&['look','rest'].includes(b.state)&&peers.length&&Math.random()<.65)emitCall(b,'coo');
- else if(b.type==='wagtail'&&!airborne(b)&&peers.length&&Math.random()<.35)emitCall(b,'contact');
+ if(b.type==='sparrow'){
+  if(airborne(b)){if(Math.random()<.65)emitCall(b,'flight');return;}
+  if(Math.random()<(peers.length?.85:.25))emitCall(b,'contact');
+  return;
+ }
+ if(b.type==='wagtail'&&!airborne(b)&&Math.random()<(peers.length?.7:.22))emitCall(b,'contact');
 }
 function divertLeaf(l,oldX,oldY,dt){
  if(l.z>.28)return;
@@ -464,12 +556,12 @@ function updatePigeonEyes(b,dt){
  b.eyeWasPecking=peck;b.eyeLastPose=b.scanPose;b.eyeWasTurning=b.turning;
 }
 function updateBird(dt){
- updateHabitat(dt);updatePairArrival(dt);
+ updateHabitat(dt);updatePairArrival(dt);updateSparrowArrival(dt);
  flockTimer-=dt;
  if(flockPhase==='visiting'&&flockTimer<=0){flockPhase='draining';for(const b of birds)b.leaveAfter=rand(.4,3.5)}
  if(flockPhase==='draining'&&birds.length===0){flockPhase='quiet';flockTimer=rand(4,9)}
  if(flockPhase==='quiet'&&flockTimer<=0){flockPhase='visiting';flockTimer=rand(28,44);nextBird=rand(.5,1.5)}
- if(flockPhase==='visiting'){nextBird-=dt;if(nextBird<=0&&birds.length+(pendingMate?1:0)<MAX_BIRDS){spawnVisitor();nextBird=rand(2,4)}}
+ if(flockPhase==='visiting'){nextBird-=dt;if(nextBird<=0&&!pendingSparrows&&birds.length+(pendingMate?1:0)<MAX_BIRDS){spawnVisitor();nextBird=rand(2,4)}}
  for(let i=birds.length-1;i>=0;i--){const b=birds[i];b.age+=dt;b.actionTime+=dt;b.hunger=clamp((b.hunger??.4)+dt*.004,0,1);b.fatigue=clamp((b.fatigue??.3)+dt*(b.state==='sit'?-.015:b.state==='move'||b.state==='enter'||b.state==='leave'?.007:-.003),0,1);b.alert=Math.max(0,(b.alert||0)-dt*.15);updateCalling(b,dt);updateTail(b,dt);updateTerritory(b,dt);updateSocial(b,dt);updatePigeonEyes(b,dt);if(b.type!=='sparrow')b.hop=0;if(b.followFlight){b.followFlight.delay-=dt;if(b.followFlight.delay<=0){const plan=b.followFlight;takeOff(b,plan)}else{b.hop=0;b.peck=0;continue}}if(flockPhase==='draining'&&!airborne(b)&&b.state!=='leave'&&!(b.state==='sit'&&b.actionLeft>0)&&!bathInProgress(b)){b.leaveAfter-=dt;if(b.leaveAfter<=0)depart(b);}
  if(airborne(b)){
  const profile=flightProfiles[b.type];b.heading+=b.flightTurn*dt*.25;b.wingClock+=dt;b.wingTimer-=dt;
@@ -485,8 +577,9 @@ function updateBird(dt){
   if(b.hop>0){const previous=b.hop;b.hop=Math.max(0,b.hop-dt);distance=(previous-b.hop)/.22*4*b.pace;if(b.hop===0&&--b.hopsLeft<=0){b.boutPause=rand(.45,.9);b.hopsLeft=Math.floor(rand(2,5));b.scanPose=Math.random()<.5?5:13}}
   else if(b.boutPause>0)b.boutPause-=dt;
   else{b.hopWait-=dt;if(b.hopWait<=0){b.hop=.22;b.hopWait=rand(.08,.2)}}
- }else distance=b.speed*b.pace*dt;
- distance=Math.min(dist,distance);const oldX=b.x,oldY=b.y;walkAround(b,ux*distance,uy*distance,dt);const travelled=Math.hypot(b.x-oldX,b.y-oldY);b.step+=travelled*(b.type==='pigeon'?.65/birdScale.pigeon:b.type==='wagtail'?1.7:1);
+ }else{updateWagtailWalk(b,dt);if(b.type==='wagtail'&&b.boutPause>0){b.boutPause=Math.max(0,b.boutPause-dt);distance=0;}else distance=b.speed*b.pace*(b.type==='wagtail'?(b.walkBlend||1):1)*dt;}
+ distance=Math.min(dist,distance);const oldX=b.x,oldY=b.y;walkAround(b,ux*distance,uy*distance,dt);const travelled=Math.hypot(b.x-oldX,b.y-oldY);b.step+=travelled*(b.type==='pigeon'?.65/birdScale.pigeon:b.type==='wagtail'?.65:1);
+ if(b.type==='wagtail'&&b.walkMode==='normal'&&['hunt','forage'].includes(b.intent)&&travelled>0&&dist>6){b.scanTravel=(b.scanTravel||0)+travelled;if(b.scanTravel>(b.scanAfter||14)){b.boutPause=rand(.3,.8);b.scanTravel=0;b.scanAfter=rand(9,19);b.scanPose=Math.random()<.5?6:13;}}
  if(b.prey){b.prey.x=b.tx+Math.sin(b.actionTime*9+b.prey.phase)*1.5;b.prey.y=b.ty+Math.cos(b.actionTime*7)*1.1}
  }else if(b.state==='peck'){
   const wasPecking=b.peck>0;b.peck=Math.max(0,b.peck-dt);b.handling=Math.max(0,b.handling-dt);b.nextPeck-=dt;
@@ -524,24 +617,46 @@ function updateLeafSource(dt){
  while(clock>=nextLeaf&&air.length<limit){air.push(incoming());clock-=nextLeaf;nextLeaf=rand(.6,1.5)}
  clock=Math.min(clock,nextLeaf);
 }
-function soundActors(){return birds.map(b=>{const moving=Math.abs((b.step||0)-(b.soundStep??b.step))>.001;b.soundStep=b.step;return{id:b.soundId,type:b.type,state:b.state,x:b.x,y:b.y,age:b.age,actionTime:b.actionTime,step:b.step,hop:b.hop,turning:!!b.turning,navWait:b.navWait||0,boutPause:b.boutPause||0,moving,peck:b.peck,handling:b.handling,scanPose:b.scanPose,tailTime:b.tailTime,tailPause:b.tailPause,wingClock:b.wingClock||0,wingMode:b.wingMode,beat:flightProfiles[b.type].beat,puff:b.state==='dust'&&bathPuffing(b)}})}
+function soundActors(){return birds.map(b=>{const moving=Math.abs((b.step||0)-(b.soundStep??b.step))>.001;b.soundStep=b.step;return{id:b.soundId,type:b.type,state:b.state,intent:b.intent,walkMode:b.walkMode,walkDrive:b.walkDrive||0,x:b.x,y:b.y,age:b.age,actionTime:b.actionTime,step:b.step,hop:b.hop,turning:!!b.turning,navWait:b.navWait||0,boutPause:b.boutPause||0,moving,peck:b.peck,handling:b.handling,scanPose:b.scanPose,tailTime:b.tailTime,tailPause:b.tailPause,wingClock:b.wingClock||0,wingMode:b.wingMode,beat:flightProfiles[b.type].beat,puff:b.state==='dust'&&bathPuffing(b)}})}
 function markSelection(){const id=globalThis.fieldSynth?.selection?.(),b=birds.find(b=>b.soundId===id);if(!b)return;const x=Math.round(b.x),y=Math.round(b.y-(airborne(b)?b.z*10*birdScale[b.type]:0)),r=b.type==='pigeon'?16:11;ctx.fillStyle='#dfe8b0';for(const side of [-1,1]){ctx.fillRect(x+side*r,y-12,side>0?-4:4,1);ctx.fillRect(x+side*r,y-12,1,4);ctx.fillRect(x+side*r,y+8,side>0?-4:4,1);ctx.fillRect(x+side*r,y+5,1,4)}}
-function frame(now){requestAnimationFrame(frame);if(now-rendered<1000/24)return;const realDt=Math.min((now-last)/1000||0,.1);last=now;rendered=now;if(!paused&&!document.hidden){const dt=realDt*speed;elapsed+=dt;updateWind(dt);updateLeafSource(dt);for(let i=air.length-1;i>=0;i--)if(advance(air[i],dt)){land(air[i]);air.splice(i,1)}updateBird(realDt);globalThis.fieldSynth?.report({wind:Math.hypot(windX,windY),pile:leaves.length,birds:birds.filter(b=>b.x>=0&&b.x<=N&&b.y>=0&&b.y<=N).length,actors:soundActors(),leafMotion:air.filter(l=>l.windborne).slice(0,12).map(l=>({type:l.type,x:l.x,y:l.y})),gust:!!gust?.sweep})}ctx.drawImage(ground,0,0);for(const l of leaves)drawLeaf(l);for(const l of air)if(l.z<=.28)drawLeaf(l);drawBird('ground');for(const l of air)if(l.z>.28)drawLeaf(l);drawBird('air');markSelection()}
+function frame(now){requestAnimationFrame(frame);if(now-rendered<1000/24)return;const realDt=Math.min((now-last)/1000||0,.1);last=now;rendered=now;if(!paused&&!document.hidden){const dt=realDt*speed;elapsed+=dt;updateWind(dt);updateLeafSource(dt);ageSoilMarks(dt);for(let i=air.length-1;i>=0;i--)if(advance(air[i],dt)){land(air[i]);air.splice(i,1)}updateBird(realDt);globalThis.fieldSynth?.report({wind:Math.hypot(windX,windY),pile:leaves.length,birds:birds.filter(b=>b.x>=0&&b.x<=N&&b.y>=0&&b.y<=N).length,actors:soundActors(),traceField:traceSoundField(),leafMotion:air.filter(l=>l.windborne).slice(0,12).map(l=>({type:l.type,x:l.x,y:l.y})),gust:!!gust?.sweep})}ctx.drawImage(ground,0,0);drawSoilMarks();for(const l of leaves)drawLeaf(l);for(const l of air)if(l.z<=.28)drawLeaf(l);drawBird('ground');for(const l of air)if(l.z>.28)drawLeaf(l);drawBird('air');markSelection()}
 function seedPile(kind=null){
  if(!kind){const r=Math.random();kind=r<.35?'empty':r<.7?'scattered':'deep'}
  const count=kind==='deep'?Math.floor(rand(240,MAX_REST+1)):kind==='scattered'?Math.floor(rand(35,101)):0,patches=Array.from({length:3},()=>({x:rand(15,N-15),y:rand(15,N-15)}));
  for(let i=0;i<count;i++){const l=leaf(0);if(Math.random()<.5){const patch=patches[i%3];l.x=clamp(patch.x+rand(-45,45),2,N-2);l.y=clamp(patch.y+rand(-38,38),2,N-2)}else{l.x=rand(2,N-2);l.y=rand(2,N-2)}leaves.push(l)}
  return{kind,count};
 }
-function reset(){earth();leaves=[];air=[];birds=[];pendingMate=null;pairSequence=0;nextBird=rand(1,2.5);flockPhase='visiting';flockTimer=rand(28,44);clock=0;fallPhase='quiet';fallTimer=rand(2,5);fallDuration=0;fallIntensity=0;nextLeaf=1;shapeIndex=0;gust=null;nextGust=rand(16,32);nextSweep=rand(30,45);windX=2;windY=.3;windAngle=targetAngle=.14;windStrength=targetStrength=2;windChange=rand(5,12);initialPile=seedPile()}
+function reset(){earth();callSequence=0;soilMarks.length=0;traceDirty=true;traceTick=0;leaves=[];air=[];birds=[];pendingMate=null;pendingSparrows=null;sparrowFlockSequence=0;pairSequence=0;nextBird=rand(1,2.5);flockPhase='visiting';flockTimer=rand(28,44);clock=0;fallPhase='quiet';fallTimer=rand(2,5);fallDuration=0;fallIntensity=0;nextLeaf=1;shapeIndex=0;gust=null;nextGust=rand(16,32);nextSweep=rand(30,45);windX=2;windY=.3;windAngle=targetAngle=.14;windStrength=targetStrength=2;windChange=rand(5,12);initialPile=seedPile()}
 let lastTap=-10;
 function wind(e){if(paused)return;const now=performance.now()/1000;if(now-lastTap<.35)return;lastTap=now;const r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*N,y=(e.clientY-r.top)/r.height*N;
+ for(const mark of soilMarks){const distance=Math.hypot(mark.x-x,mark.y-y);if(distance<34)mark.age=Math.min(180,mark.age+6*(1-distance/34));}traceDirty=true;
  // A persistent tolerant fraction of pigeons may watch instead of joining an escape.
  for(const b of birds)if(b.type==='pigeon'&&b.tapTolerance<.32){b.ignoreFlockUntil=b.age+5;b.followFlight=null;}
- for(const b of birds){if(airborne(b)||Math.hypot(b.x-x,b.y-y)>90)continue;b.alert=Math.max(b.alert||0,.8);emitCall(b,'alarm');
+ for(const b of birds){const distance=Math.hypot(b.x-x,b.y-y);if(airborne(b)||distance>90)continue;if(b.type==='pigeon'&&distance<34&&b.tapTolerance<.78&&fingerAvoid(b,x,y))continue;b.alert=Math.max(b.alert||0,.8);emitCall(b,'alarm');
  if(b.type==='pigeon'&&b.tapTolerance<.32){if(b.state!=='sit')startLook(b,rand(1,2));continue;}
  takeOff(b);b.heading=Math.atan2(b.y-y,b.x-x)+rand(-.25,.25);b.flightTurn=rand(-.15,.15);
  }
  for(let i=leaves.length-1;i>=0;i--){const l=leaves[i],dx=l.x-x,dy=l.y-y;if(Math.hypot(dx,dy)<34&&air.length<MAX_AIR){leaves.splice(i,1);lift(l,dx*.6,dy*.6,rand(.07,.25),rand(3,5));}}
 }
-canvas.addEventListener('pointerdown',e=>{wind(e);if(canvas.setPointerCapture)try{canvas.setPointerCapture(e.pointerId)}catch{}});canvas.addEventListener('pointermove',e=>{if(e.buttons)wind(e)});if(!globalThis.PointerEvent)canvas.addEventListener('touchend',e=>{const touch=e.changedTouches?.[0];if(touch)wind(touch)},{passive:true});document.addEventListener('visibilitychange',()=>{last=performance.now();rendered=0});reset();requestAnimationFrame(frame)})();
+let soilGesture=null;
+function touchedSurface(point){
+ const stoneIndex=terrain.stones.findIndex(stone=>Math.hypot(point.x-stone.x,point.y-stone.y)<=stone.r+1);
+ if(stoneIndex>=0){const stone=terrain.stones[stoneIndex];return{kind:'stone',id:'stone:'+stoneIndex,size:stone.r,x:point.x};}
+ const px=Math.round(point.x),py=Math.round(point.y);for(let y=py-1;y<=py+1;y++)for(let x=px-1;x<=px+1;x++)if(x>=0&&x<N&&y>=0&&y<N){const owner=vegetationMask[y*N+x];if(owner){const plant=terrain.plants[owner-1];return{kind:'grass',id:'grass:'+owner,size:plant?.size??1,dry:plant?.dry??.3,x:point.x};}}
+ return null;
+}
+function gestureSound(point,speed){const surface=touchedSurface(point),key=surface?.id??null;
+ globalThis.fieldSynth?.stroke?.({active:!surface,x:point.x,y:point.y,speed});
+ if(surface&&key!==soilGesture.contact)globalThis.fieldSynth?.surface?.(surface);soilGesture.contact=key;
+}
+function soilPoint(e){const r=canvas.getBoundingClientRect();return{x:clamp((e.clientX-r.left)/r.width*N,1,N-2),y:clamp((e.clientY-r.top)/r.height*N,1,N-2)};}
+function beginSoilGesture(e,id){if(soilGesture)return;const point=soilPoint(e);soilGesture={id,start:point,last:point,drawing:false,at:performance.now()};markSoilLine(point,point);gestureSound(point,0);wind(e);}
+function moveSoilGesture(e,id){if(!soilGesture||soilGesture.id!==id)return;const point=soilPoint(e);if(!soilGesture.drawing&&Math.hypot(point.x-soilGesture.start.x,point.y-soilGesture.start.y)>=2.5)soilGesture.drawing=true;if(soilGesture.drawing)markSoilLine(soilGesture.last,point);const now=performance.now(),speed=Math.hypot(point.x-soilGesture.last.x,point.y-soilGesture.last.y)/Math.max(.016,(now-soilGesture.at)/1000);soilGesture.at=now;soilGesture.last=point;gestureSound(point,speed);wind(e);}
+function endSoilGesture(e,id,cancel=false){if(!soilGesture||soilGesture.id!==id)return;if(!cancel)moveSoilGesture(e,id);soilGesture=null;globalThis.fieldSynth?.stroke?.({active:false});}
+canvas.addEventListener('pointerdown',e=>{if(e.button!==undefined&&e.button!==0)return;beginSoilGesture(e,e.pointerId);if(canvas.setPointerCapture)try{canvas.setPointerCapture(e.pointerId)}catch{}});
+canvas.addEventListener('pointermove',e=>moveSoilGesture(e,e.pointerId));
+canvas.addEventListener('pointerup',e=>endSoilGesture(e,e.pointerId));
+canvas.addEventListener('pointercancel',e=>endSoilGesture(e,e.pointerId,true));
+canvas.addEventListener('lostpointercapture',e=>endSoilGesture(e,e.pointerId,true));
+if(!globalThis.PointerEvent){canvas.addEventListener('touchstart',e=>{const t=e.changedTouches?.[0];if(t)beginSoilGesture(t,t.identifier);},{passive:true});canvas.addEventListener('touchmove',e=>{for(const t of e.changedTouches||[])moveSoilGesture(t,t.identifier);},{passive:true});canvas.addEventListener('touchend',e=>{for(const t of e.changedTouches||[])endSoilGesture(t,t.identifier);},{passive:true});canvas.addEventListener('touchcancel',e=>{for(const t of e.changedTouches||[])endSoilGesture(t,t.identifier,true);},{passive:true});}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){soilGesture=null;globalThis.fieldSynth?.stroke?.({active:false});}last=performance.now();rendered=0});reset();requestAnimationFrame(frame)})();
