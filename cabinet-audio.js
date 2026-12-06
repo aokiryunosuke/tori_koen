@@ -25,7 +25,8 @@ const choices={wave:['original','sine','triangle','square','sawtooth'],filterTyp
 function defaults(c){return Object.assign(Object.fromEntries(controls.map(p=>[p.key,p.value])),{wave:'original',filterType:'lowpass',lfoWave:'sine',lfoTarget:c.group==='sparrow'?'amp':c.group==='wagtail'?'pitch':'filter',cutoff:c.group==='pigeon'?2200:c.group==='sparrow'?6500:4200,sustain:c.action==='sit'?.9:.75,attack:['sit','rest'].includes(c.action)?.12:.035,release:c.action==='fly'?.28:.12});}
 
 
-function shortBirdAction(id){return id.startsWith('sparrow.')||id.startsWith('wagtail.')||id==='pigeon.peck';}
+function restoredBirdAction(id){return /\.(fly|sally)$/.test(id)||id==='sparrow.dust';}
+function shortBirdAction(id){return !restoredBirdAction(id)&&( id.startsWith('sparrow.')||id.startsWith('wagtail.')||id==='pigeon.peck');}
 
 class Cabinet{
  constructor(){this.channels=Object.fromEntries(channels.map(c=>[c.id,{...defaults(c),sound:c.sound,pitch:0,level:c.level}]));this.params={brightness:1,length:1,volume:.65};this.events={};this.count=0;this.enabled=false;this.context=null;this.voices=new Set();this.stats={wind:0,pile:0,birds:0,actors:[],gust:false};this.groups=Object.fromEntries(species.map(s=>[s.id,{pitch:0,level:.7}]));this.live=new Map();this.motionPulses=new Map();this.active=new Set();this.activeIndividuals=new Map();this.lastReport=-100;this.nextRustle=0;this.rustleIndex=0;this.auto=true;this.individuals=new Map();this.rng=globalThis.crypto?.getRandomValues?globalThis.crypto.getRandomValues(new Uint32Array(1))[0]:17319;this.autoTime=0;this.speciesMotion=Object.fromEntries([...species.map(s=>s.id),'env'].map(id=>[id,{current:{},target:{},next:0}]));}
@@ -210,7 +211,7 @@ class Cabinet{
  play(id,options={}){if(shortBirdAction(id))return this.playBirdTick(id,options);const config=this.profile(id,options.individualId),spec=channels.find(c=>c.id===id);if(!config||!this.context||config.level<=0||config.sound==='none')return;if(config.sound==='leaf')return this.playLeaf(options.leaf||{});const c=this.context,t=c.currentTime+.004,length=this.params.length,sound=config.sound,f=spec.frequency*2**((config.pitch+config.vcoTune+(this.groups[spec.group]?.pitch||0))/12),base={wood:.5,bell:2.5,glass:1.5,pluck:.75,bass:.55,reed:.95,pad:2.8,water:.65,kick:.5,rim:.12,shaker:.2,metal:1,seat:1,walk:1,air:1}[sound],duration=options.held?3600:Math.max(base*length,config.attack+config.decay+config.release+.02);
  while(this.voices.size>=24){const oldest=[...this.voices].find(v=>!v.held);if(!oldest)return;oldest.stop();}
  const carriers=[],noiseFilters=[],nodes=[],sources=[],gain=c.createGain(),eg=c.createGain(),tone=c.createBiquadFilter(),lfoAmp=c.createGain(),motionGain=c.createGain(),pan=c.createStereoPanner(),voice={stop:()=>{if(voice.stopped)return;voice.stopped=true;const now=c.currentTime;gain.gain.cancelScheduledValues(now);motionGain.gain.cancelScheduledValues(now);const release=options.held?voice.profile.release/3:.015;motionGain.gain.setTargetAtTime(0,now,release);for(const source of sources){try{source.stop(now+release*5)}catch{}}this.voices.delete(voice);},motion:(strength,position)=>{motionGain.gain.setTargetAtTime(clamp(strength,0,1),c.currentTime,.018);pan.pan.setTargetAtTime(clamp(position,-1,1),c.currentTime,.05);}};nodes.push(gain,eg,tone,lfoAmp,motionGain,pan);voice.held=!!options.held;voice.profile=config;voice.created=t;gain.gain.value=0;motionGain.gain.value=options.held?0:1;pan.pan.value=clamp(options.pan??0,-1,1);gain.connect(eg);eg.connect(tone);tone.connect(lfoAmp);lfoAmp.connect(motionGain);motionGain.connect(pan);pan.connect(this.bus);this.voices.add(voice);
- const track=n=>(nodes.push(n),n),amp=(peak,attack=.004,decay=duration)=>{gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(peak*config.level*(options.held?.6:1)*(['pigeon.walk','pigeon.fly'].includes(id)?2:1),t+(options.held?.002:Math.min(attack,decay*.3)));if(!options.held)gain.gain.exponentialRampToValueAtTime(.00001,t+decay);};
+ const track=n=>(nodes.push(n),n),amp=(peak,attack=.004,decay=duration)=>{gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(peak*config.level*(options.held?.6:1)*(id==='pigeon.walk'?2:/\.(fly|sally)$/.test(id)?.7:1),t+(options.held?.002:Math.min(attack,decay*.3)));if(!options.held)gain.gain.exponentialRampToValueAtTime(.00001,t+decay);};
  const source=(n)=>{sources.push(n);n.start(t);n.stop(t+duration+.035);return n;};
  const osc=(freq,wave='sine',level=1,dest=gain)=>{const o=track(c.createOscillator()),a=track(c.createGain());o.type=wave;o.frequency.setValueAtTime(clamp(freq,.1,18000),t);a.gain.value=level;o.connect(a);a.connect(dest);if(freq>20)carriers.push({osc:o,amp:a,level,control:!dest.connect,index:carriers.length});source(o);return{o,amp:a};};
  const noise=(filterType,freq,q=1,level=1,dest=gain)=>{const n=track(c.createBufferSource()),filter=track(c.createBiquadFilter()),a=track(c.createGain());n.buffer=this.noise;n.loop=true;filter.type=filterType;filter.frequency.value=freq;filter.Q.value=q;noiseFilters.push({filter,freq});a.gain.value=level;n.connect(filter);filter.connect(a);a.connect(dest);source(n);return{filter,amp:a};};
@@ -230,15 +231,27 @@ class Cabinet{
  else if(sound==='shaker'){amp(.45,.012);noise('highpass',clamp(f*8,1800,8500),.7,1);}
  else if(sound==='metal'){amp(.19,.002);const carrier=osc(f*2,'square',.6);osc(f*2.893,'square',f*2.1,carrier.o.frequency);noise('highpass',2600,1,.15);}
 
+ if(restoredBirdAction(id)){
+ const lfo=track(c.createOscillator()),lfoGain=track(c.createGain());lfo.type=config.lfoWave;lfo.frequency.value=config.lfoRate;lfoGain.gain.value=0;lfo.connect(lfoGain);source(lfo);let lfoDestination='';
+ eg.gain.setValueAtTime(0,t);eg.gain.linearRampToValueAtTime(1,t+config.attack);eg.gain.linearRampToValueAtTime(config.sustain,t+config.attack+config.decay);if(!options.held)eg.gain.exponentialRampToValueAtTime(.00001,t+config.attack+config.decay+config.release);
+
+ voice.modulate=p=>{voice.profile=p;const now=c.currentTime,smooth=(param,value,lag=.12)=>param.setTargetAtTime(value,now,lag);tone.type=p.filterType;smooth(tone.frequency,p.cutoff);smooth(tone.Q,p.res);smooth(lfo.frequency,p.lfoRate);lfo.type=p.lfoWave;
+ if(lfoDestination!==p.lfoTarget){lfoGain.disconnect();if(p.lfoTarget==='filter')lfoGain.connect(tone.detune);else if(p.lfoTarget==='amp')lfoGain.connect(lfoAmp.gain);else if(carriers.length)for(const carrier of carriers)lfoGain.connect(carrier.osc.detune);else for(const n of noiseFilters)lfoGain.connect(n.filter.detune);lfoDestination=p.lfoTarget;}
+ smooth(lfoGain.gain,p.lfoDepth*(p.lfoTarget==='filter'?1200:p.lfoTarget==='pitch'?70:.4));smooth(lfoAmp.gain,p.lfoTarget==='amp'?1-p.lfoDepth*.4:1);
+ for(const carrier of carriers){const tuning=(p.vcoTune-config.vcoTune)*100,base=(sound==='pad'?[-8,7,3][carrier.index]||0:0);smooth(carrier.osc.detune,base+tuning);if(p.wave!=='original'&&!carrier.control)carrier.osc.type=p.wave;if(!carrier.control&&carrier.index>0)smooth(carrier.amp.gain,carrier.level*(.4+p.harmonic*1.2));}
+ if(options.held&&now>t+config.attack+config.decay)smooth(eg.gain,p.sustain);for(const n of noiseFilters)smooth(n.filter.frequency,clamp(n.freq*(.6+p.harmonic*.8)*2**((p.vcoTune-config.vcoTune)/12),40,16000));};
+ }else{
  eg.gain.setValueAtTime(0,t);eg.gain.linearRampToValueAtTime(1,t+config.attack);eg.gain.linearRampToValueAtTime(config.sustain,t+config.attack+config.decay);if(!options.held)eg.gain.exponentialRampToValueAtTime(.00001,t+config.attack+config.decay+config.release);
 
  voice.modulate=p=>{voice.profile=p;const now=c.currentTime,smooth=(param,value,lag=.12)=>param.setTargetAtTime(value,now,lag);tone.type=p.filterType;smooth(tone.frequency,p.cutoff);smooth(tone.Q,p.res);
  smooth(lfoAmp.gain,1);
  for(const carrier of carriers){const tuning=(p.vcoTune-config.vcoTune)*100,base=(sound==='pad'?[-8,7,3][carrier.index]||0:0);smooth(carrier.osc.detune,base+tuning);if(p.wave!=='original'&&!carrier.control)carrier.osc.type=p.wave;if(!carrier.control&&carrier.index>0)smooth(carrier.amp.gain,carrier.level*(.4+p.harmonic*1.2));}
  if(options.held&&now>t+config.attack+config.decay)smooth(eg.gain,p.sustain);for(const n of noiseFilters)smooth(n.filter.frequency,clamp(n.freq*(.6+p.harmonic*.8)*2**((p.vcoTune-config.vcoTune)/12),40,16000));};
+ }
  voice.modulate(config);
  let ended=0;for(const n of sources)n.onended=()=>{if(++ended===sources.length){for(const node of nodes)node.disconnect();this.voices.delete(voice);}};
  Object.assign(voice,{sound,duration,frequency:f,sources:sources.length});return voice;
  }
 }
 globalThis.GardenCabinet={sounds,channels,species,definitions,palettes,controls,choices,Cabinet};})();
+
