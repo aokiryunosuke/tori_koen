@@ -191,7 +191,7 @@ const wagtailGroundSprites={male:birdSprites.wagtail,female:birdSprites.wagtail.
 function choosePigeonMorph(){const r=Math.random();return r<.7?0:r<.84?1:r<.9?2:r<.94?3:r<.98?4:5}
 function flyingSprite(b){return b.type==='pigeon'?pigeonFlightSprites[b.morph??0][flightPose(b)]:b.type==='wagtail'?wagtailFlightSprites[b.sex||'male'][flightPose(b)]:flightSprites[b.type][flightPose(b)]}
 const pigeonCourtSprites=Object.fromEntries(['open','closed','membrane'].map(mode=>[mode,pigeonMorphs.map(m=>[0,1,2,3,6,6].map((frame,i)=>morphSprite(makeBirdSprite('pigeon',frame,mode,null,i===5?2:1),m,false,frame)))]));
-function groundedSprite(b){if(b.type==='pigeon'){if(b.courtTarget){const mode=b.blink>0?'closed':b.membrane>0?'membrane':'open',pose=b.state==='move'?Math.floor(b.step)%4:4+(b.courtPhase==='bow'&&Math.sin(b.actionTime*5)>0?1:0);return pigeonCourtSprites[mode][b.morph??0][pose];}if(pigeonGait(b).walking){const mode=b.blink>0?'closed':b.membrane>0?'membrane':'open',head=Math.max(0,Math.min(2,Math.round(pigeonHeadOffset(b.step))+1));return pigeonWalkingSprites[mode][b.morph??0][head][Math.floor(b.step)%4];}const frames=b.blink>0?pigeonEyeSprites.closed:b.membrane>0?pigeonEyeSprites.membrane:pigeonGroundSprites;return frames[b.morph??0][b.state==='sit'?14+seatedPose(b):groundPose(b)];}if(b.type==='wagtail')return wagtailGroundSprites[b.sex||'male'][groundPose(b)];return birdSprites[b.type][groundPose(b)]}
+function groundedSprite(b){if(b.type==='pigeon'){if(b.courtTarget){const mode=b.blink>0?'closed':b.membrane>0?'membrane':'open',pose=pigeonGait(b).walking?Math.floor(b.step)%4:4+(b.courtPhase==='bow'&&Math.sin(b.actionTime*5)>0?1:0);return pigeonCourtSprites[mode][b.morph??0][pose];}if(pigeonGait(b).walking){const mode=b.blink>0?'closed':b.membrane>0?'membrane':'open',head=Math.max(0,Math.min(2,Math.round(pigeonHeadOffset(b.step))+1));return pigeonWalkingSprites[mode][b.morph??0][head][Math.floor(b.step)%4];}const frames=b.blink>0?pigeonEyeSprites.closed:b.membrane>0?pigeonEyeSprites.membrane:pigeonGroundSprites;return frames[b.morph??0][b.state==='sit'?14+seatedPose(b):groundPose(b)];}if(b.type==='wagtail')return wagtailGroundSprites[b.sex||'male'][groundPose(b)];return birdSprites[b.type][groundPose(b)]}
 // Minimal action–environment coupling, inspired by enactivism, not a model of consciousness.
 const terrain={stones:[],plants:[],hollows:[]};
 const vegetationMask=new Uint16Array(N*N);
@@ -313,7 +313,7 @@ function updateWind(dt){
 }
 function advance(l,dt){const oldX=l.x,oldY=l.y;l.age+=dt;const u=Math.min(l.age/l.duration,1);if(l.windborne){const drag=1-Math.exp(-dt*.65),f=.85+.15*Math.sin(elapsed*1.4+l.p);let flowX=windX,flowY=windY;if(l.swept){const magnitude=Math.hypot(flowX,flowY);if(magnitude>.01){const momentum=Math.max(1,18/magnitude);flowX*=momentum;flowY*=momentum}else{const velocity=Math.hypot(l.vx,l.vy)||1;flowX=l.vx/velocity*18;flowY=l.vy/velocity*18}}l.vx+=(flowX*f-l.vx)*drag*(l.swept?.35:1);l.vy+=(flowY*f-l.vy)*drag*(l.swept?.35:1);l.x+=l.vx*dt;l.y+=l.vy*dt;l.z=l.height*Math.sin(Math.PI*u);l.a+=l.spin*dt*(.12+l.z)}else{const travel=1-(1-u)**2;l.offsetX+=windX*dt*.12*Math.sin(Math.PI*u);l.offsetY+=windY*dt*.12*Math.sin(Math.PI*u);l.x=l.startX+(l.targetX-l.startX)*travel+Math.sin(u*Math.PI*2+l.p)*Math.sin(u*Math.PI)*l.sway+l.offsetX;l.y=l.startY+(l.targetY-l.startY)*travel+Math.sin(u*Math.PI*2)*Math.sin(u*Math.PI)*2+l.offsetY;l.z=l.height*(1-u);l.a+=l.spin*dt*l.z}divertLeaf(l,oldX,oldY,dt);return (!l.swept&&u>=1)||(l.windborne&&(l.x< -24||l.x>N+24||l.y< -24||l.y>N+24))}
 function chooseBird(){const r=Math.random();return r<.6?'pigeon':r<.9?'sparrow':'wagtail'}
-function setBirdTarget(b,x,y){b.tx=x;b.ty=y;b.route=null;b.navClock=0;if(b.navHeading===undefined){b.navHeading=b.heading=Math.atan2(y-b.y,x-b.x);b.dir=Math.cos(b.heading)>=0?1:-1}}
+function setBirdTarget(b,x,y){b.tx=x;b.ty=y;b.navStuck=false;b.route=null;b.navClock=0;if(b.navHeading===undefined){b.navHeading=b.heading=Math.atan2(y-b.y,x-b.x);b.dir=Math.cos(b.heading)>=0?1:-1}}
 function fingerAvoid(b,x,y){
  if(b.type!=='pigeon'||airborne(b)||b.state==='leave')return false;
  if(b.age<(b.fingerAvoidUntil||0))return Math.hypot(b.x-x,b.y-y)>12||b.age-(b.fingerAvoidAge||0)<.8;
@@ -415,6 +415,14 @@ function planRoute(b){
  if(!Number.isFinite(distances[1]))return null;const path=[];for(let i=1;i>0;i=previous[i])path.unshift(points[i]);return path;
 }
 function walkAround(b,dx,dy,dt){
+ b.groundMoving=false;
+ if(b.type==='pigeon'){
+  // Net progress, rather than foot-cycle distance, detects repeated tiny sidesteps.
+  const progress=b.navProgress??{x:b.x,y:b.y,idle:0};
+  if(Math.hypot(b.x-progress.x,b.y-progress.y)>2.5){progress.x=b.x;progress.y=b.y;progress.idle=0;}else progress.idle+=dt;
+  b.navProgress=progress;
+  if(progress.idle>3.5){b.navStuck=true;b.navProgress=null;b.route=null;b.navClock=0;b.navWait=0;b.turning=false;if(!b.courtTarget&&!b.courtMale)startLook(b,rand(.8,1.5));return;}
+ }
  const distance=Math.hypot(dx,dy);
  b.navClock=Math.max(0,(b.navClock||0)-dt);b.navWait=Math.max(0,(b.navWait||0)-dt);b.turning=false;
  if(b.navWait>0){b.hop=0;return}
@@ -426,7 +434,7 @@ function walkAround(b,dx,dy,dt){
  if(Math.abs(delta)>.4){b.turning=true;b.hop=0;return}
  const step=Math.min(distance,Math.hypot(target.x-b.x,target.y-b.y)),x=b.x+Math.cos(b.navHeading)*step,y=b.y+Math.sin(b.navHeading)*step;
  if(!canStep(b,x,y)){b.navWait=.45;b.route=null;b.hop=0;return}
- moveLitter(b,x-b.x,y-b.y);b.x=x;b.y=y;b.failedRoutes=0;const facing=Math.cos(b.navHeading);if(Math.abs(facing)>.35){const dir=facing>0?1:-1;if(dir!==b.dir){b.faceTimer=(b.faceTimer||0)+dt;if(b.faceTimer>.3){b.dir=dir;b.faceTimer=0}}else b.faceTimer=0}
+ b.groundMoving=Math.hypot(x-b.x,y-b.y)>.01;moveLitter(b,x-b.x,y-b.y);b.x=x;b.y=y;b.failedRoutes=0;const facing=Math.cos(b.navHeading);if(Math.abs(facing)>.35){const dir=facing>0?1:-1;if(dir!==b.dir){b.faceTimer=(b.faceTimer||0)+dt;if(b.faceTimer>.3){b.dir=dir;b.faceTimer=0}}else b.faceTimer=0}
 }
 const sittingSprites=[14,15,16,17,18,19].map(frame=>birdSprites.pigeon[frame]);
 function seatedPose(b){return b.actionTime<.3?0:b.actionTime<.7?1:b.watchUntil>b.age?(b.watchBack?4:5):b.blink>0?3:2}
@@ -486,12 +494,12 @@ function updateSocial(b,dt){
 const COURT_START_DISTANCE=58;
 function courtAvailable(b){return b&&b.type==='pigeon'&&b.age>2&&!airborne(b)&&!b.followFlight&&!['enter','leave','peck','preen','dust','guard'].includes(b.state)&&!b.oneLeg&&!(b.intent==='fingerAvoid'&&b.age<(b.fingerAvoidUntil||0))&&(b.alert||0)<.45&&b.x>18&&b.x<N-18&&b.y>20&&b.y<N-20;}
 function endPigeonCourtship(m){
- const f=m.courtTarget;if(!f)return;const ownsMove=m.intent==='court';m.courtTarget=null;m.courtLeft=0;m.cooRemaining=0;m.callTime=0;m.courtReadyAt=m.age+rand(7,13);globalThis.fieldSynth?.event('call-stop',{id:m.soundId});if(m.intent==='court')m.intent=null;if(ownsMove&&!airborne(m)&&m.state!=='leave'&&!m.followFlight)startLook(m,rand(.8,1.6));
+ const f=m.courtTarget;if(!f)return;const ownsMove=m.intent==='court';for(const bird of [m,f]){bird.navProgress=null;bird.navStuck=false;bird.groundMoving=false;bird.route=null;bird.navClock=0;bird.navWait=0;bird.pace=1;}m.courtTarget=null;m.courtLeft=0;m.cooRemaining=0;m.callTime=0;m.courtReadyAt=m.age+rand(7,13);globalThis.fieldSynth?.event('call-stop',{id:m.soundId});if(m.intent==='court')m.intent=null;if(ownsMove&&!airborne(m)&&m.state!=='leave'&&!m.followFlight)startLook(m,rand(.8,1.6));
  if(f.courtMale===m){f.courtMale=null;f.courtReadyAt=f.age+rand(4,8);if(!airborne(f)&&f.state!=='leave'&&!f.followFlight&&['court-space','court-watch'].includes(f.intent)){f.intent=null;startLook(f,rand(.6,1.2));}}
 }
 function startPigeonCourtship(m,f){
  if(m.sex!=='male'||f?.sex!=='female'||groundOverlap(m,f)||!courtAvailable(m)||!courtAvailable(f)||m.courtTarget||f.courtMale||f.courtTarget||Math.hypot(m.x-f.x,m.y-f.y)<32||Math.hypot(m.x-f.x,m.y-f.y)>COURT_START_DISTANCE||m.age<(m.courtReadyAt||0)||f.age<(f.courtReadyAt||0))return false;
- m.courtTarget=f;f.courtMale=m;m.courtLeft=rand(9,15);m.courtPhase='bow';m.courtPhaseTime=rand(.7,1.2);m.courtRouteTime=0;m.courtNextCall=0;m.courtSide=Math.random()<.5?-1:1;m.courtBlocked=0;f.courtResponse=rand(.8,1.4);f.courtSteps=0;if(['move','look','rest'].includes(f.state)){beginState(f,'look',99);f.intent='court-watch';};m.followFlight=null;m.cooRemaining=0;m.callTime=0;globalThis.fieldSynth?.event('call-stop',{id:m.soundId});beginState(m,'look',99);m.intent='court';return true;
+ m.courtTarget=f;f.courtMale=m;for(const bird of [m,f]){bird.navProgress=null;bird.navStuck=false;bird.groundMoving=false;}m.courtLeft=rand(9,15);m.courtPhase='bow';m.courtPhaseTime=rand(.7,1.2);m.courtRouteTime=0;m.courtNextCall=0;m.courtSide=Math.random()<.5?-1:1;m.courtBlocked=0;f.courtResponse=rand(.8,1.4);f.courtSteps=0;if(['move','look','rest'].includes(f.state)){beginState(f,'look',99);f.intent='court-watch';};m.followFlight=null;m.cooRemaining=0;m.callTime=0;globalThis.fieldSynth?.event('call-stop',{id:m.soundId});beginState(m,'look',99);m.intent='court';return true;
 }
 function updatePigeonCourtship(b,dt){
  if(b.type!=='pigeon')return false;
@@ -509,7 +517,7 @@ function updatePigeonCourtship(b,dt){
   // Reuse bounded route following and collision checks for each withdrawal.
   if(b.state==='move'&&b.intent==='court-space'){
    const distance=Math.hypot(b.tx-b.x,b.ty-b.y);if(distance<2){startLook(b,99);b.intent='court-watch';b.courtResponse=rand(.6,1.3);}
-   else{const x=b.x,y=b.y;walkAround(b,Math.cos(b.heading)*b.speed*b.pace*dt,Math.sin(b.heading)*b.speed*b.pace*dt,dt);b.step+=Math.hypot(b.x-x,b.y-y)*.65/birdScale.pigeon;}
+   else{const x=b.x,y=b.y;walkAround(b,Math.cos(b.heading)*b.speed*b.pace*dt,Math.sin(b.heading)*b.speed*b.pace*dt,dt);b.step+=Math.hypot(b.x-x,b.y-y)*.65/birdScale.pigeon;if(b.navStuck||b.state!=='move'){endPigeonCourtship(m);return false;}}
   }
   return true;
  }
@@ -525,7 +533,7 @@ function updatePigeonCourtship(b,dt){
  if(m.courtPhase==='bow'){const facing=f.x-m.x;if(Math.abs(facing)>6)m.dir=facing>0?1:-1;m.turning=false;m.navWait=0;}
  else{
   if(m.courtRouteTime<=0){m.courtRouteTime=.55;const away=Math.atan2(m.y-f.y,m.x-f.x),angle=away+(m.courtPhase==='chase'?0:m.courtSide*.25),radius=Math.min(46.1/Math.max(.001,Math.abs(Math.cos(angle))),34.1/Math.max(.001,Math.abs(Math.sin(angle))))+5,x=clamp(f.x+Math.cos(angle)*radius,20,N-20),y=clamp(f.y+Math.sin(angle)*radius,24,N-20);if(canStep(m,x,y)){if(!m.route||Math.hypot(x-m.tx,y-m.ty)>7)setBirdTarget(m,x,y);m.courtBlocked=0;}else if(++m.courtBlocked>=5){endPigeonCourtship(m);return false;}}
-  if(Math.hypot(m.tx-m.x,m.ty-m.y)>2){const x=m.x,y=m.y;walkAround(m,Math.cos(m.heading)*m.speed*m.pace*dt,Math.sin(m.heading)*m.speed*m.pace*dt,dt);m.step+=Math.hypot(m.x-x,m.y-y)*.65/birdScale.pigeon;}
+  if(Math.hypot(m.tx-m.x,m.ty-m.y)>2){const x=m.x,y=m.y;walkAround(m,Math.cos(m.heading)*m.speed*m.pace*dt,Math.sin(m.heading)*m.speed*m.pace*dt,dt);m.step+=Math.hypot(m.x-x,m.y-y)*.65/birdScale.pigeon;if(m.navStuck||m.state!=='move'){endPigeonCourtship(m);return false;}}
  }
  if(m.courtNextCall<=0&&m.callTime<=0&&!(m.cooRemaining>0)){emitCall(m,'courtship');m.courtNextCall=rand(5,8)/CALL_RATE;}
  return true;
@@ -537,7 +545,7 @@ function updateTail(b,dt){
  const before=Math.floor(b.tailTime);b.tailTime+=dt*b.tailRate;
  if(Math.floor(b.tailTime)>before&&--b.tailBouts<=0){b.tailPause=rand(.15,.55);b.tailBouts=Math.floor(rand(3,7));b.tailRate=rand(1.3,2.2)}
 }
-function pigeonGait(b){const walking=b.type==='pigeon'&&['enter','move','leave'].includes(b.state)&&!b.turning&&!(b.navWait>0)&&!(b.boutPause>0);return{walking,roll:walking?Math.sin(b.step*Math.PI/2)*.025:0};}
+function pigeonGait(b){const walking=b.type==='pigeon'&&b.groundMoving===true&&['enter','move','leave'].includes(b.state)&&!b.turning&&!(b.navWait>0)&&!(b.boutPause>0);return{walking,roll:walking?Math.sin(b.step*Math.PI/2)*.025:0};}
 function groundPose(b){
  if(b.type==='pigeon'&&b.state==='rest'&&b.oneLeg)return 20+b.balanceFoot;if(b.callTime>0&&['look','rest','guard'].includes(b.state))return 6;if(b.state==='guard')return 13;
  if(b.state==='preen')return Math.floor(b.actionTime*5+b.wiggle)%3===0?8:7;
@@ -545,7 +553,7 @@ function groundPose(b){
  if(b.state==='dust')return bathPuffing(b)?10+Math.floor(b.actionTime*12)%2:14;
  if(b.state==='peck')return b.peck>0?4:b.handling>0?(Math.floor(b.actionTime*12)%2?12:6):b.scanPose;
  if((b.state==='look'||b.state==='rest')&&b.watchUntil>b.age)return b.watchBack?5:13;if(b.state==='look')return b.scanPose;
- if(b.state==='move'||b.state==='enter'||b.state==='leave')return b.turning||b.navWait>0||b.boutPause>0?6:Math.floor(b.step)%4;
+ if(b.state==='move'||b.state==='enter'||b.state==='leave')return b.turning||b.navWait>0||b.boutPause>0||(b.type==='pigeon'&&!b.groundMoving)?6:Math.floor(b.step)%4;
  return 6;
 }
 let callSequence=0;
@@ -636,7 +644,7 @@ function updateBird(dt){
  if(flockPhase==='draining'&&birds.length===0){flockPhase='quiet';flockTimer=rand(4,9)}
  if(flockPhase==='quiet'&&flockTimer<=0){flockPhase='visiting';flockTimer=rand(28,44);nextBird=rand(.5,1.5)}
  if(flockPhase==='visiting'){nextBird-=dt;if(nextBird<=0&&!pendingSparrows&&birds.length+(pendingMate?1:0)<MAX_BIRDS){spawnVisitor();nextBird=rand(2,4)}}
- for(let i=birds.length-1;i>=0;i--){const b=birds[i];b.age+=dt;b.actionTime+=dt;b.hunger=clamp((b.hunger??.4)+dt*.004,0,1);b.fatigue=clamp((b.fatigue??.3)+dt*(b.state==='sit'?-.015:b.state==='move'||b.state==='enter'||b.state==='leave'?.007:-.003),0,1);b.alert=Math.max(0,(b.alert||0)-dt*.15);const courting=updatePigeonCourtship(b,dt);updateCalling(b,dt);updateTail(b,dt);updateTerritory(b,dt);updateSocial(b,dt);updatePigeonEyes(b,dt);if(courting)continue;if(b.type!=='sparrow')b.hop=0;if(b.followFlight){b.followFlight.delay-=dt;if(b.followFlight.delay<=0){const plan=b.followFlight;takeOff(b,plan)}else{b.hop=0;b.peck=0;continue}}if(flockPhase==='draining'&&!airborne(b)&&b.state!=='leave'&&!(b.state==='sit'&&b.actionLeft>0)&&!bathInProgress(b)){b.leaveAfter-=dt;if(b.leaveAfter<=0)depart(b);}
+ for(let i=birds.length-1;i>=0;i--){const b=birds[i];b.groundMoving=false;if(b.type==='pigeon'&&!['enter','move','leave'].includes(b.state)&&!b.courtTarget&&!b.courtMale)b.navProgress=null;b.age+=dt;b.actionTime+=dt;b.hunger=clamp((b.hunger??.4)+dt*.004,0,1);b.fatigue=clamp((b.fatigue??.3)+dt*(b.state==='sit'?-.015:b.state==='move'||b.state==='enter'||b.state==='leave'?.007:-.003),0,1);b.alert=Math.max(0,(b.alert||0)-dt*.15);const courting=updatePigeonCourtship(b,dt);updateCalling(b,dt);updateTail(b,dt);updateTerritory(b,dt);updateSocial(b,dt);updatePigeonEyes(b,dt);if(courting)continue;if(b.type!=='sparrow')b.hop=0;if(b.followFlight){b.followFlight.delay-=dt;if(b.followFlight.delay<=0){const plan=b.followFlight;takeOff(b,plan)}else{b.hop=0;b.peck=0;continue}}if(flockPhase==='draining'&&!airborne(b)&&b.state!=='leave'&&!(b.state==='sit'&&b.actionLeft>0)&&!bathInProgress(b)){b.leaveAfter-=dt;if(b.leaveAfter<=0)depart(b);}
  if(airborne(b)){
  const profile=flightProfiles[b.type];b.heading+=b.flightTurn*dt*.25;b.wingClock+=dt;b.wingTimer-=dt;
  if(b.wingTimer<=0){b.wingMode=b.type==='pigeon'||b.wingMode==='fold'?'flap':'fold';b.wingTimer=rand(...profile[b.wingMode]);b.wingClock=0}
@@ -734,5 +742,6 @@ canvas.addEventListener('pointercancel',e=>endSoilGesture(e,e.pointerId,true));
 canvas.addEventListener('lostpointercapture',e=>endSoilGesture(e,e.pointerId,true));
 if(!globalThis.PointerEvent){canvas.addEventListener('touchstart',e=>{const t=e.changedTouches?.[0];if(t)beginSoilGesture(t,t.identifier);},{passive:true});canvas.addEventListener('touchmove',e=>{for(const t of e.changedTouches||[])moveSoilGesture(t,t.identifier);},{passive:true});canvas.addEventListener('touchend',e=>{for(const t of e.changedTouches||[])endSoilGesture(t,t.identifier);},{passive:true});canvas.addEventListener('touchcancel',e=>{for(const t of e.changedTouches||[])endSoilGesture(t,t.identifier,true);},{passive:true});}
 document.addEventListener('visibilitychange',()=>{if(document.hidden){soilGesture=null;globalThis.fieldSynth?.stroke?.({active:false});}last=performance.now();rendered=0});reset();requestAnimationFrame(frame)})();
+
 
 
