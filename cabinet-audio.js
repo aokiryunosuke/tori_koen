@@ -2,7 +2,7 @@
 (()=>{'use strict';const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),panAt=x=>clamp((x??96)/96-1,-1,1);
 const sounds=[['wood','木琴','丸い木の打音'],['bell','鐘','不協和な倍音の餘韻'],['glass','硝子','FMによる硬い輝き'],['pluck','撥弦','明るく彈けて減衰'],['bass','低音','太く短い電子低音'],['reed','笛・リード','震へる息の音色'],['pad','雲','ゆつくり廣がる和音'],['water','水滴','音高の滑る水の粒'],['kick','大太鼓','低く沈む打音'],['rim','小さな打擊','乾いた短い打音'],['shaker','砂','高域の雜音の粒'],['metal','金屬','ざらつく金屬の振動'],['seat','座る音','柔らかな持續音'],['walk','步く音','步調を持つ持續音'],['air','飛ぶ音','羽ばたきの持續音'],['leaf','落葉','乾いた葉擦れ']].map(([id,name,description])=>({id,name,description}));
 const species=[{id:'pigeon',label:'鳩',note:52},{id:'sparrow',label:'雀',note:76},{id:'wagtail',label:'ハクセキレイ',note:67}];
-const definitions={pigeon:[['walk','步く','walk',0,.72],['peck','啄む','wood',7,.5],['look','見囘す','bell',5,.15],['preen','羽繕ひ','shaker',0,.28],['ruffle','身震ひ','metal',3,.3],['sit','座る','seat',-12,.45],['rest','休む','reed',-7,.2],['fly','飛ぶ','air',7,.55]],sparrow:[['walk','跳ねる','wood',0,.4],['peck','啄む','pluck',4,.45],['look','見囘す','water',7,.15],['preen','羽繕ひ','shaker',-7,.25],['ruffle','身震ひ','shaker',0,.3],['dust','砂浴び','shaker',-12,.28],['rest','休む','glass',-12,.18],['fly','飛ぶ','air',5,.45]],wagtail:[['walk','步く','pluck',0,.35],['peck','啄む','glass',5,.4],['look','見囘す','bell',7,.15],['preen','羽繕ひ','shaker',-7,.25],['ruffle','身震ひ','metal',0,.25],['rest','休む','reed',-12,.2],['tail','尾を振る','water',12,.3],['fly','飛ぶ','air',7,.5],['sally','捕蟲飛翔','air',12,.5],['guard','警戒','metal',-5,.35]]};
+const definitions={pigeon:[['walk','步く','walk',0,.72],['peck','啄む','wood',7,.5],['look','見囘す','bell',5,.15],['preen','羽繕ひ','shaker',0,.28],['ruffle','身震ひ','metal',3,.3],['sit','座る','seat',-12,.45],['rest','休む','reed',-7,.2],['fly','飛ぶ','air',7,.55]],sparrow:[['walk','跳ねる','wood',0,0.16],['peck','啄む','pluck',4,0.2925],['look','見囘す','water',7,0.0975],['preen','羽繕ひ','shaker',-7,0.1625],['ruffle','身震ひ','shaker',0,0.195],['dust','砂浴び','shaker',-12,0.182],['rest','休む','glass',-12,0.117],['fly','飛ぶ','air',5,0.2925]],wagtail:[['walk','步く','pluck',0,.35],['peck','啄む','glass',5,.4],['look','見囘す','bell',7,.15],['preen','羽繕ひ','shaker',-7,.25],['ruffle','身震ひ','metal',0,.25],['rest','休む','reed',-12,.2],['tail','尾を振る','water',12,.3],['fly','飛ぶ','air',7,.5],['sally','捕蟲飛翔','air',12,.5],['guard','警戒','metal',-5,.35]]};
 const channels=[{id:'leaf',label:'落葉',note:65,sound:'leaf',level:.7},{id:'gust',label:'風',note:43,sound:'pad',level:.3},...species.flatMap(sp=>definitions[sp.id].map(([action,label,sound,offset,level])=>({id:sp.id+'.'+action,group:sp.id,action,label,note:sp.note+offset,sound,level})))];
 const frequencies={leaf:347,gust:97,pigeon:{walk:41.7,peck:248,look:222,preen:161,ruffle:198,sit:82.8,rest:109,fly:83.9},sparrow:{walk:657,peck:834,look:991,preen:438,ruffle:669,dust:327,rest:334,fly:882},wagtail:{walk:389,peck:527,look:583,preen:263,ruffle:397,rest:193,tail:789,fly:594,sally:1169,guard:297}};
 for(const c of channels)c.frequency=c.group?frequencies[c.group][c.action]:frequencies[c.id];
@@ -254,5 +254,6 @@ class Cabinet{
  }
 }
 globalThis.GardenCabinet={sounds,channels,species,definitions,palettes,controls,choices,Cabinet};})();
+
 
 
