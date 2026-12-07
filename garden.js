@@ -483,13 +483,14 @@ function updateSocial(b,dt){
  }
 }
 
+const COURT_START_DISTANCE=58;
 function courtAvailable(b){return b&&b.type==='pigeon'&&b.age>2&&!airborne(b)&&!b.followFlight&&!['enter','leave','peck','preen','dust','guard'].includes(b.state)&&!b.oneLeg&&!(b.intent==='fingerAvoid'&&b.age<(b.fingerAvoidUntil||0))&&(b.alert||0)<.45&&b.x>18&&b.x<N-18&&b.y>20&&b.y<N-20;}
 function endPigeonCourtship(m){
  const f=m.courtTarget;if(!f)return;const ownsMove=m.intent==='court';m.courtTarget=null;m.courtLeft=0;m.cooRemaining=0;m.callTime=0;m.courtReadyAt=m.age+rand(7,13);globalThis.fieldSynth?.event('call-stop',{id:m.soundId});if(m.intent==='court')m.intent=null;if(ownsMove&&!airborne(m)&&m.state!=='leave'&&!m.followFlight)startLook(m,rand(.8,1.6));
  if(f.courtMale===m){f.courtMale=null;f.courtReadyAt=f.age+rand(4,8);if(!airborne(f)&&f.state!=='leave'&&!f.followFlight&&['court-space','court-watch'].includes(f.intent)){f.intent=null;startLook(f,rand(.6,1.2));}}
 }
 function startPigeonCourtship(m,f){
- if(m.sex!=='male'||f?.sex!=='female'||!courtAvailable(m)||!courtAvailable(f)||m.courtTarget||f.courtMale||f.courtTarget||Math.hypot(m.x-f.x,m.y-f.y)<32||Math.hypot(m.x-f.x,m.y-f.y)>100||m.age<(m.courtReadyAt||0)||f.age<(f.courtReadyAt||0))return false;
+ if(m.sex!=='male'||f?.sex!=='female'||groundOverlap(m,f)||!courtAvailable(m)||!courtAvailable(f)||m.courtTarget||f.courtMale||f.courtTarget||Math.hypot(m.x-f.x,m.y-f.y)<32||Math.hypot(m.x-f.x,m.y-f.y)>COURT_START_DISTANCE||m.age<(m.courtReadyAt||0)||f.age<(f.courtReadyAt||0))return false;
  m.courtTarget=f;f.courtMale=m;m.courtLeft=rand(9,15);m.courtPhase='bow';m.courtPhaseTime=rand(.7,1.2);m.courtRouteTime=0;m.courtNextCall=0;m.courtSide=Math.random()<.5?-1:1;m.courtBlocked=0;f.courtResponse=rand(.8,1.4);f.courtSteps=0;if(['move','look','rest'].includes(f.state)){beginState(f,'look',99);f.intent='court-watch';};m.followFlight=null;m.cooRemaining=0;m.callTime=0;globalThis.fieldSynth?.event('call-stop',{id:m.soundId});beginState(m,'look',99);m.intent='court';return true;
 }
 function updatePigeonCourtship(b,dt){
@@ -514,7 +515,7 @@ function updatePigeonCourtship(b,dt){
  }
  if(!b.courtTarget){
   b.courtCheck=(b.courtCheck??rand(.6,1.5))-dt;if(b.sex!=='male'||b.courtCheck>0||!courtAvailable(b)||b.age<(b.courtReadyAt||0))return false;b.courtCheck=rand(1,2);
-  if(Math.random()>.82)return false;const choices=birds.filter(f=>f!==b&&f.sex==='female'&&courtAvailable(f)&&!f.courtMale&&!f.courtTarget&&Math.hypot(f.x-b.x,f.y-b.y)>32&&Math.hypot(f.x-b.x,f.y-b.y)<100);if(!choices.length||!startPigeonCourtship(b,choices[Math.floor(rand(0,choices.length))]))return false;
+  if(Math.random()>.82)return false;const choices=birds.filter(f=>f!==b&&f.sex==='female'&&courtAvailable(f)&&!f.courtMale&&!f.courtTarget&&Math.hypot(f.x-b.x,f.y-b.y)>32&&Math.hypot(f.x-b.x,f.y-b.y)<=COURT_START_DISTANCE);if(!choices.length||!startPigeonCourtship(b,choices[Math.floor(rand(0,choices.length))]))return false;
  }
  const m=b,f=m.courtTarget;
  if(!f||!birds.includes(f)||!courtAvailable(m)||!courtAvailable(f)||f.courtMale!==m||m.followFlight||flockPhase!=='visiting'||Math.hypot(f.x-m.x,f.y-m.y)>108||(m.courtLeft-=dt)<=0){endPigeonCourtship(m);return false;}
@@ -733,4 +734,5 @@ canvas.addEventListener('pointercancel',e=>endSoilGesture(e,e.pointerId,true));
 canvas.addEventListener('lostpointercapture',e=>endSoilGesture(e,e.pointerId,true));
 if(!globalThis.PointerEvent){canvas.addEventListener('touchstart',e=>{const t=e.changedTouches?.[0];if(t)beginSoilGesture(t,t.identifier);},{passive:true});canvas.addEventListener('touchmove',e=>{for(const t of e.changedTouches||[])moveSoilGesture(t,t.identifier);},{passive:true});canvas.addEventListener('touchend',e=>{for(const t of e.changedTouches||[])endSoilGesture(t,t.identifier);},{passive:true});canvas.addEventListener('touchcancel',e=>{for(const t of e.changedTouches||[])endSoilGesture(t,t.identifier,true);},{passive:true});}
 document.addEventListener('visibilitychange',()=>{if(document.hidden){soilGesture=null;globalThis.fieldSynth?.stroke?.({active:false});}last=performance.now();rendered=0});reset();requestAnimationFrame(frame)})();
+
 
