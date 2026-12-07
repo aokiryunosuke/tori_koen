@@ -43,7 +43,7 @@ function makeBirdSprite(type,frame,eyeMode='open',walkHead=null,court=0){
  else if(type==='sparrow'){dot('#8d5437',-1,0,6,4);dot('#9f6540',0,-1,4,1);dot('#e8dbb6',-1,4,6,4);dot('#262d28',1,5,2,2);dot('#262d28',3,2);dot('#262d28',5,3,3,frame===12?1:2);dot('#31332a',3,7,2,2)}
  else{dot('#414a49',0,0,6,2);dot('#e9e9db',-1,2,7,5);dot('#303a3a',1,3,5,1);dot('#111e22',3,3);dot('#303a3a',5,4,4,1);dot('#303a3a',0,6,4,3)}p.restore()};
  if(type==='pigeon'){
-  if(court){dot('#424b4e',1,13,7,8);dot('#737d81',2,12,7,1);dot('#737d81',2,21,7,1);for(let y=14;y<21;y+=2)dot('#a4abad',2,y,4,1);}
+  // Courtship enlarges the crop and breast, not the tail silhouette.
   if(crouch){
    p.save();p.translate(0,crouch===1?-2:crouch===2?-1:0);
    // The belly supports the body, with a rounded breast, folded wings and a raised head.
@@ -61,7 +61,17 @@ function makeBirdSprite(type,frame,eyeMode='open',walkHead=null,court=0){
   }else{dot('#424b4e',2,15,10,3);dot('#737d81',14,8,10,1);dot('#8b9496',12,9,13,2);dot('#8b9496',10,11,17,5);dot('#8b9496',11,16,15,2);dot('#737d81',13,18,11,2);dot('#737d81',15,20,7,1);dot('#a4abad',12,10,10,2);dot('#a4abad',11,12,12,4);dot('#949e9f',13,16,10,2);}
   dot('#353d43',12,12,2,2);dot('#353d43',14,14,2,2);dot('#353d43',16,16,2,2);dot('#353d43',17,11,2,2);dot('#353d43',19,13,2,2);dot('#353d43',21,15,2,2);dot('#b0b5b2',13,10,8,1);
   const hx=crouch?25-Math.min(2,crouch):preen?19:25+(peck?3:frame<4?(walkHead??[1,0,-1,1][phase]):0),hy=crouch?4+crouch*1.5:preen?frame===7?10:14:peck?15:frame<4?5:frame===13?3:4;
-  if(crouch){dot('#8b9496',22,12,7,7);dot('#737d81',23,18,5,2);dot('#52645c',23,12,4,3);if(crouch>=2){dot('#949e9f',11,17,14,2);dot('#737d81',13,20,11,1)}}else if(frame<4&&walkHead!==null){for(let row=0;row<7;row++){const x=23+Math.round(walkHead*(1-row/6));dot('#647275',x,9+row,5,1);dot('#52645c',x,9+row,3,1);if(row>2&&row<5)dot('#71616e',x+2,9+row);}dot('#8b9496',24,16,4,2);}else{dot('#8b9496',frame<4?23:22,12,frame<4?5:7,6);dot('#737d81',24,17,frame<4?3:4,2);dot('#647275',23,9,5,7);dot('#52645c',23,9,4,6);dot('#71616e',24,11,3,3)}if(court){dot('#737d81',25,11,5,10);dot('#8b9496',26,12,5,7);dot('#647275',25,9,5,6);dot('#52645c',25,10,4,6);dot('#71616e',26,13,3,3);}head(hx,Math.round(hy)+(court===2?3:0),preen||frame===5);
+  if(crouch){dot('#8b9496',22,12,7,7);dot('#737d81',23,18,5,2);dot('#52645c',23,12,4,3);if(crouch>=2){dot('#949e9f',11,17,14,2);dot('#737d81',13,20,11,1)}}else if(frame<4&&walkHead!==null){for(let row=0;row<7;row++){const x=23+Math.round(walkHead*(1-row/6));dot('#647275',x,9+row,5,1);dot('#52645c',x,9+row,3,1);if(row>2&&row<5)dot('#71616e',x+2,9+row);}dot('#8b9496',24,16,4,2);}else{dot('#8b9496',frame<4?23:22,12,frame<4?5:7,6);dot('#737d81',24,17,frame<4?3:4,2);dot('#647275',23,9,5,7);dot('#52645c',23,9,4,6);dot('#71616e',24,11,3,3)}if(court){
+   // Raised head on a broad inflated crop; the bow lowers the whole neck/breast.
+   const bow=court===2,drop=bow?3:0;
+   dot('#647275',24,4+drop,5,2);dot('#647275',23,6+drop,8,2);
+   dot('#737d81',23,8+drop,10,2);dot('#8b9496',23,10+drop,12,4);
+   dot('#8b9496',24,14+drop,10,2);dot('#8b9496',24,16+drop,8,2);dot('#737d81',24,18+drop,6,1);
+   dot('#52645c',24,6+drop,4,3);dot('#52645c',24,9+drop,5,3);
+   dot('#52645c',25,12+drop,4,2);dot('#71616e',29,8+drop,2,3);
+   dot('#71616e',29,11+drop,3,2);dot('#949e9f',33,11+drop,1,3);
+   head(bow?28:25,bow?6:0,false);
+  }else head(hx,Math.round(hy),preen||frame===5);
   bodyOffset=0;if(crouch<2){for(const [i,x] of [18,21].entries()){
    if(frame>=20&&i!==frame-20)continue;
    if(frame>=20){const supportX=20;dot('#8b9496',supportX-1,20,2,1);dot('#8b9496',supportX,21);dot('#b57a70',supportX,22);dot('#b57a70',supportX-1,23);dot('#b57a70',supportX-1,24,3,1);}
@@ -181,7 +191,7 @@ const wagtailGroundSprites={male:birdSprites.wagtail,female:birdSprites.wagtail.
 function choosePigeonMorph(){const r=Math.random();return r<.7?0:r<.84?1:r<.9?2:r<.94?3:r<.98?4:5}
 function flyingSprite(b){return b.type==='pigeon'?pigeonFlightSprites[b.morph??0][flightPose(b)]:b.type==='wagtail'?wagtailFlightSprites[b.sex||'male'][flightPose(b)]:flightSprites[b.type][flightPose(b)]}
 const pigeonCourtSprites=Object.fromEntries(['open','closed','membrane'].map(mode=>[mode,pigeonMorphs.map(m=>[0,1,2,3,6,6].map((frame,i)=>morphSprite(makeBirdSprite('pigeon',frame,mode,null,i===5?2:1),m,false,frame)))]));
-function groundedSprite(b){if(b.type==='pigeon'){if(b.courtTarget){const mode=b.blink>0?'closed':b.membrane>0?'membrane':'open',pose=b.state==='move'?Math.floor(b.step)%4:4+(Math.sin(b.actionTime*6)>0?1:0);return pigeonCourtSprites[mode][b.morph??0][pose];}if(pigeonGait(b).walking){const mode=b.blink>0?'closed':b.membrane>0?'membrane':'open',head=Math.max(0,Math.min(2,Math.round(pigeonHeadOffset(b.step))+1));return pigeonWalkingSprites[mode][b.morph??0][head][Math.floor(b.step)%4];}const frames=b.blink>0?pigeonEyeSprites.closed:b.membrane>0?pigeonEyeSprites.membrane:pigeonGroundSprites;return frames[b.morph??0][b.state==='sit'?14+seatedPose(b):groundPose(b)];}if(b.type==='wagtail')return wagtailGroundSprites[b.sex||'male'][groundPose(b)];return birdSprites[b.type][groundPose(b)]}
+function groundedSprite(b){if(b.type==='pigeon'){if(b.courtTarget){const mode=b.blink>0?'closed':b.membrane>0?'membrane':'open',pose=b.state==='move'?Math.floor(b.step)%4:4+(b.courtPhase==='bow'&&Math.sin(b.actionTime*5)>0?1:0);return pigeonCourtSprites[mode][b.morph??0][pose];}if(pigeonGait(b).walking){const mode=b.blink>0?'closed':b.membrane>0?'membrane':'open',head=Math.max(0,Math.min(2,Math.round(pigeonHeadOffset(b.step))+1));return pigeonWalkingSprites[mode][b.morph??0][head][Math.floor(b.step)%4];}const frames=b.blink>0?pigeonEyeSprites.closed:b.membrane>0?pigeonEyeSprites.membrane:pigeonGroundSprites;return frames[b.morph??0][b.state==='sit'?14+seatedPose(b):groundPose(b)];}if(b.type==='wagtail')return wagtailGroundSprites[b.sex||'male'][groundPose(b)];return birdSprites[b.type][groundPose(b)]}
 // Minimal action–environment coupling, inspired by enactivism, not a model of consciousness.
 const terrain={stones:[],plants:[],hollows:[]};
 const vegetationMask=new Uint16Array(N*N);
@@ -480,7 +490,7 @@ function endPigeonCourtship(m){
 }
 function startPigeonCourtship(m,f){
  if(m.sex!=='male'||f?.sex!=='female'||!courtAvailable(m)||!courtAvailable(f)||m.courtTarget||f.courtMale||f.courtTarget||Math.hypot(m.x-f.x,m.y-f.y)<32||Math.hypot(m.x-f.x,m.y-f.y)>100||m.age<(m.courtReadyAt||0)||f.age<(f.courtReadyAt||0))return false;
- m.courtTarget=f;f.courtMale=m;m.courtLeft=rand(9,15);m.courtPhase='bow';m.courtPhaseTime=rand(.7,1.2);m.courtRouteTime=0;m.courtNextCall=0;m.courtSide=Math.random()<.5?-1:1;m.courtBlocked=0;f.courtResponse=rand(1.5,2.8);f.courtSteps=0;if(['move','look','rest'].includes(f.state)){beginState(f,'look',99);f.intent='court-watch';};m.followFlight=null;m.cooRemaining=0;m.callTime=0;globalThis.fieldSynth?.event('call-stop',{id:m.soundId});beginState(m,'look',99);m.intent='court';return true;
+ m.courtTarget=f;f.courtMale=m;m.courtLeft=rand(9,15);m.courtPhase='bow';m.courtPhaseTime=rand(.7,1.2);m.courtRouteTime=0;m.courtNextCall=0;m.courtSide=Math.random()<.5?-1:1;m.courtBlocked=0;f.courtResponse=rand(.8,1.4);f.courtSteps=0;if(['move','look','rest'].includes(f.state)){beginState(f,'look',99);f.intent='court-watch';};m.followFlight=null;m.cooRemaining=0;m.callTime=0;globalThis.fieldSynth?.event('call-stop',{id:m.soundId});beginState(m,'look',99);m.intent='court';return true;
 }
 function updatePigeonCourtship(b,dt){
  if(b.type!=='pigeon')return false;
@@ -488,14 +498,16 @@ function updatePigeonCourtship(b,dt){
   const m=b.courtMale;if(m.courtTarget!==b||!birds.includes(m)){b.courtMale=null;return false;}
   if(!courtAvailable(b)){endPigeonCourtship(m);return false;}
   b.courtResponse-=dt;
-  if(b.courtResponse<=0){b.courtResponse=rand(2,3.2);const angle=Math.atan2(b.y-m.y,b.x-m.x)+rand(-.5,.5),distance=rand(14,20);let moved=false;
-   for(const offset of [0,.6,-.6]){const x=clamp(b.x+Math.cos(angle+offset)*distance,20,N-20),y=clamp(b.y+Math.sin(angle+offset)*distance,24,N-20);if(Math.hypot(x-m.x,y-m.y)<34||!canStep(b,x,y))continue;beginState(b,'move',4);b.intent='court-space';b.pace=rand(.8,1);setBirdTarget(b,x,y);b.courtSteps++;moved=true;break;}
-   if((!moved&&Math.random()<.4)||(b.courtSteps>=4&&Math.random()>.65)){endPigeonCourtship(m);return false;}
+  const close=Math.hypot(b.x-m.x,b.y-m.y)<64;
+  if(b.state!=='move'&&close)b.courtResponse=Math.min(b.courtResponse,.18);
+  if(b.courtResponse<=0&&b.state!=='move'){b.courtResponse=rand(.6,1.3);const angle=Math.atan2(b.y-m.y,b.x-m.x)+rand(-.3,.3),distance=rand(30,48);let moved=false;
+   for(const offset of [0,.65,-.65,1.2,-1.2]){const x=clamp(b.x+Math.cos(angle+offset)*distance,20,N-20),y=clamp(b.y+Math.sin(angle+offset)*distance,24,N-20);if(Math.hypot(x-b.x,y-b.y)<16||Math.hypot(x-m.x,y-m.y)<Math.hypot(b.x-m.x,b.y-m.y)+8||!canStep(b,x,y))continue;beginState(b,'move',6);b.intent='court-space';b.pace=rand(1.6,1.95);b.boutPause=0;setBirdTarget(b,x,y);b.courtSteps++;moved=true;break;}
+   if((!moved&&Math.random()<.4)||(b.courtSteps>=5&&Math.random()>.8)){endPigeonCourtship(m);return false;}
   }
   // Keep an attentive pause between her steps instead of immediately choosing peck/preen.
   // Reuse bounded route following and collision checks for each withdrawal.
   if(b.state==='move'&&b.intent==='court-space'){
-   const distance=Math.hypot(b.tx-b.x,b.ty-b.y);if(distance<2){startLook(b,99);b.intent='court-watch';}
+   const distance=Math.hypot(b.tx-b.x,b.ty-b.y);if(distance<2){startLook(b,99);b.intent='court-watch';b.courtResponse=rand(.6,1.3);}
    else{const x=b.x,y=b.y;walkAround(b,Math.cos(b.heading)*b.speed*b.pace*dt,Math.sin(b.heading)*b.speed*b.pace*dt,dt);b.step+=Math.hypot(b.x-x,b.y-y)*.65/birdScale.pigeon;}
   }
   return true;
@@ -507,10 +519,11 @@ function updatePigeonCourtship(b,dt){
  const m=b,f=m.courtTarget;
  if(!f||!birds.includes(f)||!courtAvailable(m)||!courtAvailable(f)||f.courtMale!==m||m.followFlight||flockPhase!=='visiting'||Math.hypot(f.x-m.x,f.y-m.y)>108||(m.courtLeft-=dt)<=0){endPigeonCourtship(m);return false;}
  m.courtPhaseTime-=dt;m.courtNextCall-=dt;m.courtRouteTime-=dt;const distance=Math.hypot(f.x-m.x,f.y-m.y);
- if(m.courtPhaseTime<=0){m.courtPhase=m.courtPhase==='bow'||distance>48?'strut':'bow';m.courtPhaseTime=m.courtPhase==='bow'?rand(.7,1.3):rand(1.5,2.5);beginState(m,m.courtPhase==='bow'?'look':'move',99);m.intent='court';m.pace=rand(.7,.9);m.courtRouteTime=0;}
+ const fleeing=f.state==='move'&&f.intent==='court-space';
+ if((fleeing&&m.courtPhase!=='chase')||m.courtPhaseTime<=0){m.courtPhase=fleeing||distance>70?'chase':m.courtPhase==='bow'?'strut':'bow';m.courtPhaseTime=m.courtPhase==='bow'?rand(.6,1):rand(1.4,2.4);beginState(m,m.courtPhase==='bow'?'look':'move',99);m.intent='court';m.pace=m.courtPhase==='chase'?rand(1.7,2.05):rand(.85,1.05);m.boutPause=0;m.courtRouteTime=0;}
  if(m.courtPhase==='bow'){const facing=f.x-m.x;if(Math.abs(facing)>6)m.dir=facing>0?1:-1;m.turning=false;m.navWait=0;}
  else{
-  if(m.courtRouteTime<=0){m.courtRouteTime=.9;const away=Math.atan2(m.y-f.y,m.x-f.x),angle=away+m.courtSide*(distance<46?.27:.1),radius=36,x=clamp(f.x+Math.cos(angle)*radius,20,N-20),y=clamp(f.y+Math.sin(angle)*radius,24,N-20);if(canStep(m,x,y)){setBirdTarget(m,x,y);m.courtBlocked=0;}else if(++m.courtBlocked>=3){endPigeonCourtship(m);return false;}}
+  if(m.courtRouteTime<=0){m.courtRouteTime=.55;const away=Math.atan2(m.y-f.y,m.x-f.x),angle=away+(m.courtPhase==='chase'?0:m.courtSide*.25),radius=Math.min(46.1/Math.max(.001,Math.abs(Math.cos(angle))),34.1/Math.max(.001,Math.abs(Math.sin(angle))))+5,x=clamp(f.x+Math.cos(angle)*radius,20,N-20),y=clamp(f.y+Math.sin(angle)*radius,24,N-20);if(canStep(m,x,y)){if(!m.route||Math.hypot(x-m.tx,y-m.ty)>7)setBirdTarget(m,x,y);m.courtBlocked=0;}else if(++m.courtBlocked>=5){endPigeonCourtship(m);return false;}}
   if(Math.hypot(m.tx-m.x,m.ty-m.y)>2){const x=m.x,y=m.y;walkAround(m,Math.cos(m.heading)*m.speed*m.pace*dt,Math.sin(m.heading)*m.speed*m.pace*dt,dt);m.step+=Math.hypot(m.x-x,m.y-y)*.65/birdScale.pigeon;}
  }
  if(m.courtNextCall<=0&&m.callTime<=0&&!(m.cooRemaining>0)){emitCall(m,'courtship');m.courtNextCall=rand(5,8)/CALL_RATE;}
@@ -720,3 +733,4 @@ canvas.addEventListener('pointercancel',e=>endSoilGesture(e,e.pointerId,true));
 canvas.addEventListener('lostpointercapture',e=>endSoilGesture(e,e.pointerId,true));
 if(!globalThis.PointerEvent){canvas.addEventListener('touchstart',e=>{const t=e.changedTouches?.[0];if(t)beginSoilGesture(t,t.identifier);},{passive:true});canvas.addEventListener('touchmove',e=>{for(const t of e.changedTouches||[])moveSoilGesture(t,t.identifier);},{passive:true});canvas.addEventListener('touchend',e=>{for(const t of e.changedTouches||[])endSoilGesture(t,t.identifier);},{passive:true});canvas.addEventListener('touchcancel',e=>{for(const t of e.changedTouches||[])endSoilGesture(t,t.identifier,true);},{passive:true});}
 document.addEventListener('visibilitychange',()=>{if(document.hidden){soilGesture=null;globalThis.fieldSynth?.stroke?.({active:false});}last=performance.now();rendered=0});reset();requestAnimationFrame(frame)})();
+
